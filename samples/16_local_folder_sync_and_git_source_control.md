@@ -29,6 +29,31 @@ Click the **Git Source** tab in the sidebar (or press <kbd>Ctrl</kbd>+<kbd>Shift
 
 ---
 
+## 🌳 2.1 The Visual Git Workspace
+
+Click **Workspace** in the Source Control header to open the full-screen Git cockpit, then move between four tabs:
+
+| Tab | What you get |
+| --- | --- |
+| **Commit graph** | Lane-annotated SVG history with bezier parent edges, merge rings, HEAD markers, branch/tag refs, per-commit churn, branch filter chips and commit search |
+| **Branches** | Ahead/behind counters, upstream labels, one-click checkout, merge, delete and protected-branch guards |
+| **Actions** | GitHub-Actions-style workflow runs with live progress, per-step logs, **watch**, **stop** and **re-run** controls plus manual dispatch |
+| **Commands** | A Forge shell with a quick-command deck (`status`, `log`, `branches`, `commit`, `push`, `fetch`, `pull`, `stash`, `tag`, `reset`) and a scrolling output console |
+
+Commits authored from the drawer are mirrored into the graph immediately, so the sidebar, the branch list and the command deck never disagree.
+
+```mermaid
+flowchart LR
+    Drawer[Source Control Drawer] -->|commit| Graph[(selene.git.graph.v2)]
+    Graph --> CommitGraph[Commit graph]
+    Graph --> Branches[Branch deck]
+    Graph --> Commands[Command deck]
+    Actions[(selene.git.actions.v1)] --> Runner[Actions runner]
+    Runner -->|watch / stop / re-run| Runner
+```
+
+---
+
 ## 💻 3. Collapsible Command Runner & Shell Tray
 
 Press <kbd>Ctrl</kbd>+<kbd>`</kbd> (or click **Shell Tray** in the bottom footer) to expand the bottom terminal drawer:

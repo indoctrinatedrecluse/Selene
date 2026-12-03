@@ -20,6 +20,7 @@ import {
 import { ChronosTimelineDrawer } from "@/components/timeline/ChronosTimelineDrawer";
 import { saveChronosSnapshot } from "@/lib/chronos-store";
 import { SeleneAiCopilotModal } from "@/components/ai/SeleneAiCopilotModal";
+import { SeleneChatPanel } from "@/components/ai/SeleneChatPanel";
 import { SeleneUpdateModal } from "@/components/updates/SeleneUpdateModal";
 import {
   loadDocuments,
@@ -38,6 +39,16 @@ import {
 } from "@/components/brand/SeleneLunarBackground";
 import { SeleneLunarPhaseWidget } from "@/components/brand/SeleneLunarPhaseWidget";
 import { SELENE_VERSION_DISPLAY } from "@/lib/version";
+import {
+  CHAT_DOCK_LIMITS,
+  clamp,
+  maxDockWidthForViewport,
+  readStoredNumber,
+  storeNumber,
+} from "@/lib/ui/resize";
+
+/** Persisted width for the right-hand chat dock. */
+const CHAT_DOCK_WIDTH_KEY = "selene.chat.dock-width";
 
 const THEME_CONFIG: Record<
   LunarBackgroundMode,
@@ -204,6 +215,24 @@ export function SeleneEditor() {
   const [licenseStatus, setLicenseStatus] = useState<LicenseStatus | null>(null);
   const [isLicenseModalOpen, setIsLicenseModalOpen] = useState(false);
   const [isAiCopilotOpen, setIsAiCopilotOpen] = useState(false);
+  const [isChatDockOpen, setIsChatDockOpen] = useState(false);
+  const [chatDockWidth, setChatDockWidth] = useState(() =>
+    clamp(
+      readStoredNumber(CHAT_DOCK_WIDTH_KEY, 420),
+      CHAT_DOCK_LIMITS.min,
+      maxDockWidthForViewport()
+    )
+  );
+
+  // Keep the dock inside its bounds when the window shrinks.
+  useEffect(() => {
+    const onResize = () =>
+      setChatDockWidth((width) =>
+        clamp(width, CHAT_DOCK_LIMITS.min, maxDockWidthForViewport())
+      );
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
   const [isGhostwritingEnabled, setIsGhostwritingEnabled] = useState(true);
   const [ghostSuggestion, setGhostSuggestion] = useState<string | null>(null);
   const [isPaperToCanvasOpen, setIsPaperToCanvasOpen] = useState(false);
@@ -498,6 +527,9 @@ export function SeleneEditor() {
       if (e.ctrlKey && e.shiftKey && (e.key === "A" || e.key === "a")) {
         e.preventDefault();
         setIsAiCopilotOpen((prev) => !prev);
+      } else if (e.ctrlKey && e.shiftKey && (e.key === "K" || e.key === "k")) {
+        e.preventDefault();
+        setIsChatDockOpen((prev) => !prev);
       } else if (e.altKey && (e.key === "G" || e.key === "g")) {
         e.preventDefault();
         setIsGhostwritingEnabled((prev) => !prev);
@@ -1109,6 +1141,64 @@ flowchart LR
     editor.chain().focus().insertContent(sampleDiagram).run();
   }, [editor]);
 
+  // Selene Chat → document writers (tool-call inserts and manual "Insert" actions)
+  const handleChatInsertMarkdown = useCallback(
+    (markdown: string, placement: "cursor" | "append" = "cursor") => {
+      const payload = `\n\n${markdown.trim()}\n\n`;
+      if (editor) {
+        if (placement === "append") {
+          const end = editor.state.doc.content.size;
+          editor.chain().focus().insertContentAt(end, payload).run();
+        } else {
+          editor.chain().focus().insertContent(payload).run();
+        }
+        return;
+      }
+      setMarkdownContent((prev) => `${prev}${payload}`);
+    },
+    [editor]
+  );
+
+  const handleChatInsertMermaid = useCallback(
+    (diagram: string) => {
+      const block = `\`\`\`mermaid\n${diagram.trim()}\n\`\`\``;
+      if (editor) {
+        editor.chain().focus().insertContent(block).run();
+        return;
+      }
+      setMarkdownContent((prev) => `${prev}\n\n${block}\n\n`);
+    },
+    [editor]
+  );
+
+  const handleChatDockResizeStart = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      const startX = event.clientX;
+      const startWidth = chatDockWidth;
+      const handleMove = (moveEvent: PointerEvent) => {
+        // Dragging left grows the dock because it is anchored to the right edge.
+        const next = clamp(
+          startWidth - (moveEvent.clientX - startX),
+          CHAT_DOCK_LIMITS.min,
+          maxDockWidthForViewport()
+        );
+        setChatDockWidth(next);
+      };
+      const handleUp = () => {
+        window.removeEventListener("pointermove", handleMove);
+        window.removeEventListener("pointerup", handleUp);
+        setChatDockWidth((width) => {
+          storeNumber(CHAT_DOCK_WIDTH_KEY, width);
+          return width;
+        });
+      };
+      window.addEventListener("pointermove", handleMove);
+      window.addEventListener("pointerup", handleUp);
+    },
+    [chatDockWidth]
+  );
+
   const handleInsertMath = useCallback(() => {
     if (!editor) return;
     const sampleMath = `\`\`\`math
@@ -1529,6 +1619,8 @@ f(x) = \\int_{-\\infty}^{\\infty} \\hat{f}(\\xi)\\,e^{2 \\pi i \\xi x}\\,d\\xi
                 onCopyMarkdown={handleCopyMarkdown}
                 onOpenPublishModal={() => setIsPublishModalOpen(true)}
                 onLaunchSlides={() => setIsSlideDeckOpen(true)}
+                onToggleChat={() => setIsChatDockOpen((prev) => !prev)}
+                isChatOpen={isChatDockOpen}
               />
             )}
 
@@ -1627,6 +1719,30 @@ f(x) = \\int_{-\\infty}^{\\infty} \\hat{f}(\\xi)\\,e^{2 \\pi i \\xi x}\\,d\\xi
                 }}
                 className="flex-1 p-6 bg-transparent font-mono text-xs text-slate-300 resize-none focus:outline-none leading-relaxed overflow-y-auto selection:bg-sky-500/30 min-h-0"
                 spellCheck={false}
+              />
+            </div>
+          )}
+
+          {/* Selene Chat Dock — Oracle + Antigravity (agy ACP) engines */}
+          {isChatDockOpen && (
+            <div
+              className="relative hidden shrink-0 border-l border-slate-800 md:flex"
+              style={{ width: chatDockWidth }}
+            >
+              <div
+                onPointerDown={handleChatDockResizeStart}
+                title="Drag to resize the chat dock"
+                className="absolute left-0 top-0 z-20 h-full w-1 cursor-col-resize bg-transparent transition-colors hover:bg-sky-500/50"
+              />
+              <SeleneChatPanel
+                className="h-full"
+                workspace={getDocumentFolder(activeDoc)}
+                documentTitle={docTitle}
+                getDocumentContext={() => markdownContent}
+                onInsertMarkdown={handleChatInsertMarkdown}
+                onInsertMermaid={handleChatInsertMermaid}
+                onOpenLicenseVault={() => setIsLicenseModalOpen(true)}
+                onClose={() => setIsChatDockOpen(false)}
               />
             </div>
           )}

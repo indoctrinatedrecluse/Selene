@@ -57,7 +57,7 @@ class UpdateInfo {
 }
 
 class UpdateService {
-  static const String currentAppVersion = '0.6.0';
+  static const String currentAppVersion = '0.6.3';
   static const String githubRepo = 'indoctrinatedrecluse/Selene';
   static const String latestReleaseApi =
       'https://api.github.com/repos/$githubRepo/releases/latest';
@@ -68,7 +68,7 @@ class UpdateService {
   static const bool usePlayStore = false;
   static const String playStorePackage = 'com.selene.selene_mobile';
 
-  /// Compare two semantic version strings (e.g., '0.6.1' vs '0.6.0')
+  /// Compare two semantic version strings (e.g., '0.6.3' vs '0.6.2')
   static int compareSemver(String remote, String current) {
     List<int> parse(String v) {
       final clean = v.replaceFirst(RegExp(r'^v'), '').split(RegExp(r'[-+]'))[0];

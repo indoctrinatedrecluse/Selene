@@ -62,6 +62,50 @@ body {
   height: 6px;
 }
 
+/* Silent horizontal scrolling (editor command bars, tab strips) */
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+/* Chat transcript bubbles */
+@keyframes selene-bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.selene-bubble-in {
+  animation: selene-bubble-in 180ms ease-out both;
+}
+
+/* Floating tooltip entrance (view-driven, no animation plugin required) */
+@keyframes selene-tooltip-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.selene-tooltip-in {
+  animation: selene-tooltip-in 110ms ease-out both;
+}
+
 ::-webkit-scrollbar-track {
   background: transparent;
 }

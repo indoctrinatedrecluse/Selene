@@ -13,9 +13,12 @@ import {
   X,
   UploadCloud,
   CheckCircle2,
+  LayoutDashboard,
 } from "lucide-react";
 import { DocumentItem, STARTER_TEMPLATES } from "@/lib/workspace-store";
 import { saveChronosSnapshot, computeSemanticDiff, DiffLine } from "@/lib/chronos-store";
+import { recordCommit } from "@/lib/git/graph";
+import { GitWorkspaceModal } from "./GitWorkspaceModal";
 
 export interface GitFileStatus {
   path: string;
@@ -78,6 +81,7 @@ export function GitSourceControlDrawer({
   const [selectedFileForDiff, setSelectedFileForDiff] = useState<GitFileStatus | null>(null);
   const [stagedPaths, setStagedPaths] = useState<Set<string>>(new Set());
   const [baselines, setBaselines] = useState<GitBaseline>(() => loadBaselines());
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
 
   // Compute live file statuses from active workspace documents
   const files: GitFileStatus[] = useMemo(() => {
@@ -183,6 +187,16 @@ export function GitSourceControlDrawer({
       saveBaselines(updatedBaselines);
       setBaselines(updatedBaselines);
 
+      // Mirror the commit into the visual graph so the workspace tree, the
+      // branches panel and the command deck all reflect it immediately.
+      recordCommit({
+        message: commitMessage.trim(),
+        filesChanged: stagedFiles.length,
+        insertions: stagedFiles.reduce((sum, file) => sum + (file.newContent?.length ?? 0), 0),
+        deletions: stagedFiles.reduce((sum, file) => sum + (file.oldContent?.length ?? 0), 0),
+        branch: branchName,
+      });
+
       if (onCommit) {
         await onCommit(commitMessage, stagedFiles.map((f) => f.path));
       } else {
@@ -228,10 +242,27 @@ export function GitSourceControlDrawer({
           <GitBranch className="w-4 h-4 text-sky-400" />
           <span className="text-xs font-bold text-white tracking-wide uppercase">Source Control</span>
         </div>
-        <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-sky-500/10 border border-sky-500/20 text-sky-400 text-[10px] font-mono">
-          <span>{branchName}</span>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setWorkspaceOpen(true)}
+            title="Open the visual Git workspace (graph, branches, actions, commands)"
+            className="flex items-center gap-1 rounded border border-sky-500/40 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300 hover:bg-sky-500/20"
+          >
+            <LayoutDashboard className="w-3 h-3" />
+            <span>Workspace</span>
+          </button>
+          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-sky-500/10 border border-sky-500/20 text-sky-400 text-[10px] font-mono">
+            <span>{branchName}</span>
+          </div>
         </div>
       </div>
+
+      <GitWorkspaceModal
+        isOpen={workspaceOpen}
+        onClose={() => setWorkspaceOpen(false)}
+        documents={documents}
+      />
 
       {/* Commit Authoring Box */}
       <div className="p-3 border-b border-slate-800/80 bg-slate-950/40 space-y-2">

@@ -3,7 +3,7 @@
 > **The Hypermodern Technical Document & Polyglot Code Canvas**  
 > *Where literate technical authoring meets 20 real-time execution sandboxes, peer-to-peer collaborative harmony, and the timeless elegance of Greek mythology.* 🚀✨
 
-[![Release](https://img.shields.io/badge/Release-v0.6.0_(Titan_Edition)-sky?style=for-the-badge&logo=rocket)](https://github.com/indoctrinatedrecluse/Selene/releases)
+[![Release](https://img.shields.io/badge/Release-v0.6.3_(Titan_Edition)-sky?style=for-the-badge&logo=rocket)](https://github.com/indoctrinatedrecluse/Selene/releases)
 [![Cloud Run Live](https://img.shields.io/badge/Google_Cloud_Run-Production_Live-4285F4?style=for-the-badge&logo=googlecloud)](https://selene-h5zdysrkqa-uc.a.run.app)
 [![Next.js 16](https://img.shields.io/badge/Next.js-16.x_(Turbopack)-black?style=for-the-badge&logo=next.js)](https://nextjs.org/)
 [![React 19](https://img.shields.io/badge/React-19.x-blue?style=for-the-badge&logo=react)](https://react.dev/)
@@ -172,6 +172,12 @@ Annotate, diagram, and brainstorm directly over your technical documents:
 
 ### 7. 🔮 The Delphic Oracle AI Copilot & Hermes’ Transmutation
 
+- **Dual-Engine Docked Chat (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>)**: A resizable conversation dock that speaks one NDJSON protocol across two engines — the BYOK **Delphic Oracle** (`/api/ai/chat`) and the locally hosted **Antigravity** `agy acp` bridge (`/api/antigravity/chat`) — with per-workspace transcripts stored in `localStorage`.
+- **Operating Modes — Guarded / Turbo / YOLO**: Guarded mode applies document edits instantly while **sandbox commands** (`/api/terminal/exec`) and **grounded web search** (`/api/ai/search`, Tavily → Brave → DuckDuckGo) wait behind an Approve/Deny card. Turbo (Antigravity) auto-approves ACP permission requests and switches the agent's own accept-edits session mode; YOLO (BYOK Oracle) auto-runs privileged tools. Modes persist per engine (`selene.chat.mode.*`) and every privileged action emits a `permission-request` audit event.
+- **Provider Diagnostics & Graceful Failure**: every AI failure is classified (`invalid-key`, `insufficient-credits`, `quota-exhausted`, `rate-limit`, `model-unavailable`, `context-length`, `network`, `provider-outage`, `engine-unavailable`) into a card with a headline, the provider's own message (credential-redacted), a recovery hint, an optional retry delay and a console deep link — plus **Open keys** to jump straight into the vault. Antigravity quota exhaustion reports the reset window and suggests the BYOK Oracle as the immediate fallback; the generator never silently degrades without a `warning`.
+- **Token · Cost · Credit · Quota Telemetry**: a new `usage` stream event carries real input/output tokens from BYOK providers (with an approximate `~$` estimate from a per-model price table) and a clearly flagged estimate for ACP turns; chips render per bubble, in the meta strip and as a per-transcript running total (`selene.chat.usage.v1`). `/api/vault/test` reads live balances where a provider exposes them (DeepSeek `/user/balance`, OpenRouter `/credits`) and says so plainly when it cannot, and `agy usage` is parsed into the Antigravity **quota chip** (`0% · resets in 4d`, emerald → amber → rose).
+- **Vault — Reveal · Test · Live Models**: each provider card in **License & Vault → AI Security Vault** gains a **Reveal/Hide** toggle for the stored key (hardware-decrypted on demand, copy-to-clipboard, `Cache-Control: no-store`, refused outright on hosted backends) and a **Test** button that probes the draft or saved key, reports latency, model count and balance, and lists the models it can reach. The chat model selector groups curated defaults (`· curated`) and freshly queried models (`· live`) per provider, refreshed by `GET /api/vault/models` (10-minute cache) and a `selene:vault-updated` event. Keys never leave the device: AES-256-GCM + PBKDF2-SHA512 × 100k bound to HWID, MachineGuid and OS user.
+- **Resize Discipline**: the chat dock is clamped to 340–760 px (and to leave 420 px of editor), persists `selene.chat.dock-width`, re-clamps on window resize, and collapses header labels below 430 px of panel width; the vault modal is bounded to `max-w-2xl` / `max-h-[92vh]` with wrapping tabs and action rows, so nothing spills at any window size.
 - **Inline Ghostwriting & Tab-Completion (<kbd>Tab</kbd> to Accept, <kbd>Alt+G</kbd> to Toggle)**: Context-aware prose continuation and multi-language code completion powered by Google Gemini with instant offline fallback heuristics.
 - **"Explain & Auto-Fix" Lens**: Universal error boundary across WebGL shaders, DuckDB queries, and Python kernels offering clear root-cause diagnoses and 1-click AST repair.
 - **Hermes’ Transmutation (Multimodal Ingestion)**: Drag and drop research paper PDFs, whitepaper scans, and whiteboard photos. Automated vision extraction converts math into KaTeX, architecture diagrams into Mermaid, and text into structured GFM.
@@ -194,6 +200,7 @@ Annotate, diagram, and brainstorm directly over your technical documents:
 - **Tauri v2 (Rust) & Electron Desktop Shells**: Native binaries for Windows, macOS, and Linux with local OS file dialogues and sub-50MB RAM footprints.
 - **Local Directory Binding & Real-Time Disk Sync**: Mount external project folders via the HTML5 File System Access API with automated bi-directional disk flushing.
 - **Integrated Git Source Control Drawer**: Track modified files, inspect visual unified diffs, and author Git commits directly from the editor sidebar.
+- **Visual Git Workspace (graph · branches · actions · commands)**: A full-screen cockpit opened from the drawer header — lane-annotated SVG commit graph with merges/tags/HEAD refs and commit search, a branch deck with ahead/behind counters plus checkout/merge/delete, a GitHub-Actions-style runner with live watch/stop/re-run and per-step logs, and a Forge command deck (`status`, `log`, `branch`, `commit`, `push`, `fetch`, `pull`, `stash`, `tag`) with an output console.
 - **Hephaestus’s Subterranean Forge (Shell Tray <kbd>Ctrl+`</kbd>)**: Collapsible bottom command terminal with preset tasks (`npm test`, `git status`, `npm run build`), arbitrary CLI execution, ANSI color formatting, and execution telemetry badges.
 
 ---
@@ -387,10 +394,10 @@ git status
 node tools/scripts/version-sync.js
 
 # 3. Create a semantic version tag (e.g., v0.6.0)
-git tag -a v0.6.0 -m "Release v0.6.0 — Pan-Hellenic Titan Edition"
+git tag -a v0.6.3 -m "Release v0.6.3 — Pan-Hellenic Titan Edition"
 
 # 4. Push tag to GitHub
-git push origin v0.6.0
+git push origin v0.6.3
 ```
 
 GitHub Actions will automatically:

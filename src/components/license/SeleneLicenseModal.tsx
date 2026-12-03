@@ -20,7 +20,6 @@ import {
   Lock,
   Bot,
   Cpu,
-  Save,
   Globe,
   Server,
   Zap,
@@ -28,8 +27,42 @@ import {
 import { SeleneTitanLogo } from "@/components/brand/SeleneTitanLogo";
 import type { LicenseStatus, LicenseTier } from "@/lib/licensing/license-service";
 import type { AIKeyMetadata, AIProvider } from "@/lib/security/secure-vault";
+import {
+  PROVIDER_DESCRIPTORS,
+  PROVIDER_ORDER,
+} from "@/lib/ai/provider-registry";
+import { VaultProviderCard } from "./VaultProviderCard";
 import { SeleneLicenseBadge } from "./SeleneLicenseBadge";
 import { apiFetch, setCachedLicenseToken } from "@/lib/api-client";
+
+/** Draft values per provider; nothing leaves the browser until Save. */
+interface ProviderDraft {
+  key: string;
+  endpoint: string;
+  model: string;
+}
+
+const EMPTY_DRAFT: ProviderDraft = { key: "", endpoint: "", model: "" };
+
+const PROVIDER_ICONS: Record<AIProvider, React.ReactNode> = {
+  gemini: <Bot className="h-4 w-4 text-sky-400" />,
+  openai: <Cpu className="h-4 w-4 text-emerald-400" />,
+  anthropic: <Shield className="h-4 w-4 text-purple-400" />,
+  deepseek: <Zap className="h-4 w-4 text-blue-400" />,
+  openrouter: <Globe className="h-4 w-4 text-cyan-400" />,
+  custom: <Server className="h-4 w-4 text-amber-400" />,
+};
+
+function createEmptyDrafts(): Record<AIProvider, ProviderDraft> {
+  return {
+    gemini: { ...EMPTY_DRAFT },
+    openai: { ...EMPTY_DRAFT },
+    anthropic: { ...EMPTY_DRAFT },
+    deepseek: { ...EMPTY_DRAFT },
+    openrouter: { ...EMPTY_DRAFT },
+    custom: { ...EMPTY_DRAFT },
+  };
+}
 
 interface SeleneLicenseModalProps {
   isOpen: boolean;
@@ -59,22 +92,20 @@ export function SeleneLicenseModal({
 
   // AI Key Vault States
   const [aiKeys, setAiKeys] = useState<AIKeyMetadata[]>([]);
-  const [geminiInput, setGeminiInput] = useState("");
-  const [openaiInput, setOpenaiInput] = useState("");
-  const [anthropicInput, setAnthropicInput] = useState("");
-  const [deepseekInput, setDeepseekInput] = useState("");
-  const [openrouterInput, setOpenrouterInput] = useState("");
-  const [customInput, setCustomInput] = useState("");
-  const [customEndpointInput, setCustomEndpointInput] = useState("");
-  const [customModelInput, setCustomModelInput] = useState("");
-
-  const [revealGemini, setRevealGemini] = useState(false);
-  const [revealOpenai, setRevealOpenai] = useState(false);
-  const [revealAnthropic, setRevealAnthropic] = useState(false);
-  const [revealDeepseek, setRevealDeepseek] = useState(false);
-  const [revealOpenrouter, setRevealOpenrouter] = useState(false);
-  const [revealCustom, setRevealCustom] = useState(false);
+  const [providerDrafts, setProviderDrafts] =
+    useState<Record<AIProvider, ProviderDraft>>(createEmptyDrafts);
   const [savingProvider, setSavingProvider] = useState<string | null>(null);
+
+  const setDraftField = (
+    provider: AIProvider,
+    field: keyof ProviderDraft,
+    value: string
+  ) => {
+    setProviderDrafts((current) => ({
+      ...current,
+      [provider]: { ...current[provider], [field]: value },
+    }));
+  };
 
   // Auto-detect tier prefix as user types
   const trimmedKey = licenseKey.trim().toUpperCase();
@@ -93,14 +124,7 @@ export function SeleneLicenseModal({
     setLicenseKey("");
     setUsername("");
     setPassword("");
-    setGeminiInput("");
-    setOpenaiInput("");
-    setAnthropicInput("");
-    setDeepseekInput("");
-    setOpenrouterInput("");
-    setCustomInput("");
-    setCustomEndpointInput("");
-    setCustomModelInput("");
+    setProviderDrafts(createEmptyDrafts());
     onClose();
   };
 
@@ -118,13 +142,11 @@ export function SeleneLicenseModal({
     }
   };
 
-  const handleSaveAiKey = async (
-    provider: AIProvider,
-    keyVal: string,
-    endpoint?: string,
-    model?: string
-  ) => {
-    if (!keyVal.trim()) return;
+  const handleSaveAiKey = async (provider: AIProvider) => {
+    const draft = providerDrafts[provider];
+    // Local OpenAI-compatible endpoints are allowed without a key.
+    const keyVal = draft.key.trim() || (provider === "custom" ? "local-bearer-token" : "");
+    if (!keyVal) return;
     setSavingProvider(provider);
     setFeedback(null);
 
@@ -134,25 +156,20 @@ export function SeleneLicenseModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           provider,
-          apiKey: keyVal.trim(),
-          endpoint: endpoint?.trim() || undefined,
-          model: model?.trim() || undefined,
+          apiKey: keyVal,
+          endpoint: draft.endpoint.trim() || undefined,
+          model: draft.model.trim() || undefined,
         }),
       });
       const data = await res.json();
       if (res.ok && data.success) {
         setFeedback({ type: "success", message: data.message });
         if (data.keys) setAiKeys(data.keys);
-        if (provider === "gemini") setGeminiInput("");
-        if (provider === "openai") setOpenaiInput("");
-        if (provider === "anthropic") setAnthropicInput("");
-        if (provider === "deepseek") setDeepseekInput("");
-        if (provider === "openrouter") setOpenrouterInput("");
-        if (provider === "custom") {
-          setCustomInput("");
-          setCustomEndpointInput("");
-          setCustomModelInput("");
-        }
+        setProviderDrafts((current) => ({
+          ...current,
+          [provider]: { ...current[provider], key: "" },
+        }));
+        window.dispatchEvent(new Event("selene:vault-updated"));
       } else {
         setFeedback({ type: "error", message: data.message || "Failed to save key in vault." });
       }
@@ -181,6 +198,7 @@ export function SeleneLicenseModal({
       if (res.ok && data.success) {
         setFeedback({ type: "success", message: data.message });
         if (data.keys) setAiKeys(data.keys);
+        window.dispatchEvent(new Event("selene:vault-updated"));
       }
     } catch (err: unknown) {
       console.warn("Vault deletion error:", err);
@@ -297,17 +315,11 @@ export function SeleneLicenseModal({
   };
 
   const isCurrentPaid = status && status.type !== "TRIAL";
-  const geminiMeta = aiKeys.find((k) => k.provider === "gemini");
-  const deepseekMeta = aiKeys.find((k) => k.provider === "deepseek");
-  const openrouterMeta = aiKeys.find((k) => k.provider === "openrouter");
-  const openaiMeta = aiKeys.find((k) => k.provider === "openai");
-  const anthropicMeta = aiKeys.find((k) => k.provider === "anthropic");
-  const customMeta = aiKeys.find((k) => k.provider === "custom");
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in duration-200">
       <div
-        className="relative w-full max-w-xl max-h-[90vh] flex flex-col bg-[#080C16] border border-indigo-500/30 rounded-2xl shadow-[0_0_50px_rgba(30,58,138,0.35)] overflow-hidden text-slate-200"
+        className="relative flex max-h-[92vh] min-h-[380px] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-indigo-500/30 bg-[#080C16] text-slate-200 shadow-[0_0_50px_rgba(30,58,138,0.35)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header with Selene Moon Titan glow */}
@@ -339,7 +351,7 @@ export function SeleneLicenseModal({
 
         {/* Navigation Tabs */}
         {!forcedLock && (
-          <div className="flex items-center gap-2 px-6 pt-2.5 border-b border-slate-800 bg-slate-950/70">
+          <div className="flex flex-wrap items-center gap-2 overflow-x-auto border-b border-slate-800 bg-slate-950/70 px-4 pt-2.5 sm:px-6">
             <button
               type="button"
               onClick={() => setActiveTab("license")}
@@ -374,7 +386,7 @@ export function SeleneLicenseModal({
         )}
 
         {/* Modal Body */}
-        <div className="p-6 overflow-y-auto space-y-5 flex-1">
+        <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-6">
           {/* Feedback Banner */}
           {feedback && (
             <div
@@ -603,385 +615,89 @@ export function SeleneLicenseModal({
                 </p>
               </div>
 
-              {/* Gemini Provider Card */}
-              <div className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Bot className="w-4 h-4 text-sky-400" />
-                    <span className="text-xs font-semibold text-white">Google Gemini API</span>
-                  </div>
-                  {geminiMeta?.configured ? (
-                    <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-mono text-[10px]">
-                      <Check className="w-3 h-3 text-emerald-400" />
-                      <span>{geminiMeta.masked}</span>
-                    </span>
-                  ) : (
-                    <span className="text-[10px] text-slate-500 font-mono">Not Configured</span>
-                  )}
-                </div>
-
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <input
-                      type={revealGemini ? "text" : "password"}
-                      value={geminiInput}
-                      onChange={(e) => setGeminiInput(e.target.value)}
-                      placeholder={geminiMeta?.configured ? "Enter new key to update..." : "AIzaSy..."}
-                      className="w-full px-3 py-1.5 pr-8 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-indigo-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setRevealGemini(!revealGemini)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
-                    >
-                      {revealGemini ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleSaveAiKey("gemini", geminiInput)}
-                    disabled={!geminiInput.trim() || savingProvider === "gemini"}
-                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
-                  >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>Save</span>
-                  </button>
-                  {geminiMeta?.configured && (
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteAiKey("gemini")}
-                      className="p-1.5 rounded-lg bg-rose-950/40 hover:bg-rose-900 border border-rose-500/30 text-rose-300"
-                      title="Delete Gemini Key"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-1.5 text-[10.5px] text-slate-400">
+                <span className="flex items-center gap-1.5">
+                  <Shield className="h-3 w-3 shrink-0 text-emerald-400" />
+                  Keys never leave this device. Test probes the provider straight from your machine.
+                </span>
+                <span className="font-mono text-slate-500">AES-256-GCM · PBKDF2 100k</span>
               </div>
 
-              {/* OpenAI Provider Card */}
-              <div className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Cpu className="w-4 h-4 text-emerald-400" />
-                    <span className="text-xs font-semibold text-white">OpenAI API</span>
-                  </div>
-                  {openaiMeta?.configured ? (
-                    <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-mono text-[10px]">
-                      <Check className="w-3 h-3 text-emerald-400" />
-                      <span>{openaiMeta.masked}</span>
-                    </span>
-                  ) : (
-                    <span className="text-[10px] text-slate-500 font-mono">Not Configured</span>
-                  )}
-                </div>
-
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <input
-                      type={revealOpenai ? "text" : "password"}
-                      value={openaiInput}
-                      onChange={(e) => setOpenaiInput(e.target.value)}
-                      placeholder={openaiMeta?.configured ? "Enter new key to update..." : "sk-..."}
-                      className="w-full px-3 py-1.5 pr-8 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-indigo-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setRevealOpenai(!revealOpenai)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
-                      title={revealOpenai ? "Hide key" : "Reveal key"}
-                    >
-                      {revealOpenai ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleSaveAiKey("openai", openaiInput)}
-                    disabled={!openaiInput.trim() || savingProvider === "openai"}
-                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+              {PROVIDER_ORDER.map((provider) => {
+                const descriptor = PROVIDER_DESCRIPTORS[provider];
+                const meta = aiKeys.find((entry) => entry.provider === provider);
+                const draft = providerDrafts[provider];
+                return (
+                  <VaultProviderCard
+                    key={provider}
+                    provider={provider}
+                    descriptor={descriptor}
+                    icon={PROVIDER_ICONS[provider]}
+                    meta={meta}
+                    value={draft.key}
+                    onValueChange={(value) => setDraftField(provider, "key", value)}
+                    onSave={() => void handleSaveAiKey(provider)}
+                    onDelete={() => void handleDeleteAiKey(provider)}
+                    saving={savingProvider === provider}
+                    allowEmptyKey={provider === "custom"}
+                    probeDraft={{ endpoint: draft.endpoint, model: draft.model }}
+                    onProbe={(result) => {
+                      if (result.ok) {
+                        const balance = result.balance?.available
+                          ? `balance ${result.balance.label}`
+                          : result.balance?.label || "balance unavailable";
+                        setFeedback({
+                          type: "success",
+                          message: `${descriptor.shortLabel}: ${result.models?.length ?? 0} live models · ${balance}`,
+                        });
+                        // Refresh the chat selector's live model groups.
+                        window.dispatchEvent(new Event("selene:vault-updated"));
+                      } else {
+                        setFeedback({
+                          type: "error",
+                          message:
+                            result.error?.message ||
+                            result.message ||
+                            `${descriptor.shortLabel} connection test failed.`,
+                        });
+                      }
+                    }}
                   >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>Save</span>
-                  </button>
-                  {openaiMeta?.configured && (
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteAiKey("openai")}
-                      className="p-1.5 rounded-lg bg-rose-950/40 hover:bg-rose-900 border border-rose-500/30 text-rose-300"
-                      title="Delete OpenAI Key"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Anthropic Claude Provider Card */}
-              <div className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Shield className="w-4 h-4 text-purple-400" />
-                    <span className="text-xs font-semibold text-white">Anthropic Claude API</span>
-                  </div>
-                  {anthropicMeta?.configured ? (
-                    <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-mono text-[10px]">
-                      <Check className="w-3 h-3 text-emerald-400" />
-                      <span>{anthropicMeta.masked}</span>
-                    </span>
-                  ) : (
-                    <span className="text-[10px] text-slate-500 font-mono">Not Configured</span>
-                  )}
-                </div>
-
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <input
-                      type={revealAnthropic ? "text" : "password"}
-                      value={anthropicInput}
-                      onChange={(e) => setAnthropicInput(e.target.value)}
-                      placeholder={anthropicMeta?.configured ? "Enter new key to update..." : "sk-ant-..."}
-                      className="w-full px-3 py-1.5 pr-8 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-indigo-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setRevealAnthropic(!revealAnthropic)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
-                      title={revealAnthropic ? "Hide key" : "Reveal key"}
-                    >
-                      {revealAnthropic ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleSaveAiKey("anthropic", anthropicInput)}
-                    disabled={!anthropicInput.trim() || savingProvider === "anthropic"}
-                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
-                  >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>Save</span>
-                  </button>
-                  {anthropicMeta?.configured && (
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteAiKey("anthropic")}
-                      className="p-1.5 rounded-lg bg-rose-950/40 hover:bg-rose-900 border border-rose-500/30 text-rose-300"
-                      title="Delete Claude Key"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* DeepSeek R1 / V3 Provider Card */}
-              <div className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Zap className="w-4 h-4 text-blue-400" />
-                    <div>
-                      <span className="text-xs font-semibold text-white">DeepSeek R1 / V3 (Daedalus)</span>
-                      <p className="text-[10px] text-slate-400">Endpoint: https://api.deepseek.com</p>
-                    </div>
-                  </div>
-                  {deepseekMeta?.configured ? (
-                    <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-mono text-[10px]">
-                      <Check className="w-3 h-3 text-emerald-400" />
-                      <span>{deepseekMeta.masked}</span>
-                    </span>
-                  ) : (
-                    <span className="text-[10px] text-slate-500 font-mono">Not Configured</span>
-                  )}
-                </div>
-
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <input
-                      type={revealDeepseek ? "text" : "password"}
-                      value={deepseekInput}
-                      onChange={(e) => setDeepseekInput(e.target.value)}
-                      placeholder={deepseekMeta?.configured ? "Enter new key to update..." : "sk-..."}
-                      className="w-full px-3 py-1.5 pr-8 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-indigo-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setRevealDeepseek(!revealDeepseek)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
-                      title={revealDeepseek ? "Hide key" : "Reveal key"}
-                    >
-                      {revealDeepseek ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleSaveAiKey("deepseek", deepseekInput)}
-                    disabled={!deepseekInput.trim() || savingProvider === "deepseek"}
-                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
-                  >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>Save</span>
-                  </button>
-                  {deepseekMeta?.configured && (
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteAiKey("deepseek")}
-                      className="p-1.5 rounded-lg bg-rose-950/40 hover:bg-rose-900 border border-rose-500/30 text-rose-300"
-                      title="Delete DeepSeek Key"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* OpenRouter Nexus Provider Card */}
-              <div className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Globe className="w-4 h-4 text-cyan-400" />
-                    <div>
-                      <span className="text-xs font-semibold text-white">OpenRouter Nexus Gateway</span>
-                      <p className="text-[10px] text-slate-400">Endpoint: https://openrouter.ai/api/v1 (200+ models)</p>
-                    </div>
-                  </div>
-                  {openrouterMeta?.configured ? (
-                    <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-mono text-[10px]">
-                      <Check className="w-3 h-3 text-emerald-400" />
-                      <span>{openrouterMeta.masked}</span>
-                    </span>
-                  ) : (
-                    <span className="text-[10px] text-slate-500 font-mono">Not Configured</span>
-                  )}
-                </div>
-
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <input
-                      type={revealOpenrouter ? "text" : "password"}
-                      value={openrouterInput}
-                      onChange={(e) => setOpenrouterInput(e.target.value)}
-                      placeholder={openrouterMeta?.configured ? "Enter new key to update..." : "sk-or-v1-..."}
-                      className="w-full px-3 py-1.5 pr-8 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-indigo-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setRevealOpenrouter(!revealOpenrouter)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
-                      title={revealOpenrouter ? "Hide key" : "Reveal key"}
-                    >
-                      {revealOpenrouter ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleSaveAiKey("openrouter", openrouterInput)}
-                    disabled={!openrouterInput.trim() || savingProvider === "openrouter"}
-                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
-                  >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>Save</span>
-                  </button>
-                  {openrouterMeta?.configured && (
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteAiKey("openrouter")}
-                      className="p-1.5 rounded-lg bg-rose-950/40 hover:bg-rose-900 border border-rose-500/30 text-rose-300"
-                      title="Delete OpenRouter Key"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Custom OpenAI-Compatible / Sovereign Mesh Card */}
-              <div className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Server className="w-4 h-4 text-amber-400" />
-                    <div>
-                      <span className="text-xs font-semibold text-white">Custom OpenAI-Compatible / Local (Ollama/vLLM)</span>
-                      <p className="text-[10px] text-slate-400">BYOK: LM Studio, Ollama, vLLM, or private self-hosted endpoint</p>
-                    </div>
-                  </div>
-                  {customMeta?.configured ? (
-                    <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-mono text-[10px]">
-                      <Check className="w-3 h-3 text-emerald-400" />
-                      <span>{customMeta.masked}</span>
-                    </span>
-                  ) : (
-                    <span className="text-[10px] text-slate-500 font-mono">Not Configured</span>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div>
-                    <label className="text-[10px] text-slate-400 block mb-1">Base URL Endpoint</label>
-                    <input
-                      type="text"
-                      value={customEndpointInput}
-                      onChange={(e) => setCustomEndpointInput(e.target.value)}
-                      placeholder={customMeta?.endpoint || "http://localhost:11434/v1"}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-[11px] focus:outline-none focus:border-indigo-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] text-slate-400 block mb-1">Model Identifier</label>
-                    <input
-                      type="text"
-                      value={customModelInput}
-                      onChange={(e) => setCustomModelInput(e.target.value)}
-                      placeholder={customMeta?.model || "llama3"}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-[11px] focus:outline-none focus:border-indigo-500"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <input
-                      type={revealCustom ? "text" : "password"}
-                      value={customInput}
-                      onChange={(e) => setCustomInput(e.target.value)}
-                      placeholder={customMeta?.configured ? "Enter new API key to update..." : "API key (or leave empty if local)"}
-                      className="w-full px-3 py-1.5 pr-8 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-indigo-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setRevealCustom(!revealCustom)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
-                      title={revealCustom ? "Hide key" : "Reveal key"}
-                    >
-                      {revealCustom ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleSaveAiKey(
-                        "custom",
-                        customInput || "local-bearer-token",
-                        customEndpointInput,
-                        customModelInput
-                      )
-                    }
-                    disabled={savingProvider === "custom"}
-                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
-                  >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>Save</span>
-                  </button>
-                  {customMeta?.configured && (
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteAiKey("custom")}
-                      className="p-1.5 rounded-lg bg-rose-950/40 hover:bg-rose-900 border border-rose-500/30 text-rose-300"
-                      title="Delete Custom Config"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
+                    {provider === "custom" && (
+                      <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
+                        <div className="min-w-0">
+                          <label className="mb-1 block text-[10px] text-slate-400">
+                            Base URL endpoint
+                          </label>
+                          <input
+                            type="text"
+                            value={draft.endpoint}
+                            onChange={(event) =>
+                              setDraftField("custom", "endpoint", event.target.value)
+                            }
+                            placeholder={meta?.endpoint || "http://localhost:11434/v1"}
+                            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-[11px] text-white focus:border-indigo-500 focus:outline-none"
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <label className="mb-1 block text-[10px] text-slate-400">
+                            Default model id
+                          </label>
+                          <input
+                            type="text"
+                            value={draft.model}
+                            onChange={(event) =>
+                              setDraftField("custom", "model", event.target.value)
+                            }
+                            placeholder={meta?.model || "llama3"}
+                            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-[11px] text-white focus:border-indigo-500 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </VaultProviderCard>
+                );
+              })}
             </div>
           )}
 

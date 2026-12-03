@@ -7,7 +7,113 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.6.3] - 2026-12-04
+
+### 🩺 The Provider Diagnostics & Vault Reveal Edition: Per-Provider Failure Triage, Token/Credit/Quota Telemetry, Reveal · Test Connection in the Key Vault, and Live Model Discovery
+
+This release makes every AI failure legible and every account state visible: quota exhaustion, missing credits, dead keys, rate limits and unreachable endpoints now arrive as classified, actionable cards instead of raw provider strings. The vault gains Reveal/Hide and Test Connection per provider, and the chat model selector now lists the models a key can *actually* reach.
+
+#### 🧭 1. Provider Diagnostics (`src/lib/ai/provider-diagnostics.ts`)
+- **One Classifier, Six Providers**: `classifyProviderHttpError`, `classifyProviderFailure`, `classifyProviderError` and `classifyAntigravityFailure` normalise 401/402/403/404/413/429/5xx and thrown fetch errors into typed issues (`invalid-key`, `insufficient-credits`, `quota-exhausted`, `rate-limit`, `model-unavailable`, `context-length`, `network`, `provider-outage`, `engine-unavailable`, `aborted`, `missing-key`, `unknown`) with a headline, an explanation, a recovery hint, `retryAfterSeconds` parsed from `retry-after` / `x-ratelimit-reset`, and the provider console deep link.
+- **Per-Provider Knowledge**: Gemini `RESOURCE_EXHAUSTED`, OpenAI `insufficient_quota`, Anthropic "credit balance is too low", DeepSeek `Insufficient Balance`, OpenRouter 402 credits, local endpoint `ECONNREFUSED`, and model-not-found bodies each map to their own message — the list is small, so every provider is handled explicitly rather than generically.
+- **Secret Redaction**: every diagnostic string is scrubbed of `key=`, `api_key=`, `sk-…`, `AIza…` and `sk-or-v1-…` patterns before it reaches a log line, an API response or the transcript.
+- **Antigravity Quota Triage**: ACP bridge failures are intercepted, buffered and re-emitted as a single card; quota text is enriched with the reset window, and login/CLI-missing failures get their own `agy login` / install guidance.
+- **No More Silent Fallbacks**: `/api/ai/generate` now attaches a `warning` (classified issue) plus an explanatory `note` whenever it degrades to the offline heuristic template, and the copilot modal surfaces it.
+
+#### 📊 2. Usage, Credits & Quota Telemetry
+- **New `usage` Stream Event**: `{ type: "usage", inputTokens, outputTokens, totalTokens, costUsd, estimated, provider, model }` joins the shared NDJSON protocol; the Oracle route reports the SDK's real token counts and an approximate USD figure from a per-model pricing table (`provider-registry.ts`), while the Antigravity route reports an explicitly-flagged estimate derived from prompt/response length.
+- **Per-Turn & Per-Session Accounting**: assistant bubbles render `N tok` / `~$0.004` / `estimated` chips, the meta strip shows the current turn, and `usage-store.ts` accumulates totals per transcript in `selene.chat.usage.v1` so the composer footer always shows what the conversation has cost.
+- **BYOK Balance Probes**: DeepSeek (`/user/balance`) and OpenRouter (`/credits`) report real remaining balance with usage breakdowns; Gemini, OpenAI, Anthropic and local endpoints report "not exposed" together with where to look instead of pretending.
+- **Antigravity Quota Chip**: `getAntigravityStatus` now also runs `agy usage`, parses tab-separated windows (weekly / five-hour, percentage + reset timestamp + disabled flag) into `status.quota`, and the chat header/meta/footer show `quota 0% · resets in 4d` in emerald → amber → rose tones.
+- **Antigravity Status Payload**: `/api/antigravity/status` now returns models *and* quota in one cached (30s) probe, so the engine badge, selector and quota chip stay consistent without extra spawns.
+
+#### 🔐 3. Vault: Reveal · Hide · Test · Live Models
+- **Reveal/Hide Stored Keys (`POST /api/vault/reveal`)**: explicit, user-initiated decryption with `Cache-Control: no-store`; refuses to run on hosted runtimes (Cloud Run / Vercel / Lambda) unless `SELENE_ALLOW_REMOTE_REVEAL=1`, because keys are hardware-bound and must never be served publicly. The revealed value is copy-to-clipboard ready and collapses back to the masked chip on Hide.
+- **Test Connection (`POST /api/vault/test`)**: probes a *draft* key before saving or the stored key afterwards, measuring latency, listing reachable models, detecting whether the saved model id exists, and reading the balance — returning the classified issue on failure so the vault explains *why* a key is dead.
+- **Live Model Discovery (`GET /api/vault/models`)**: configured providers are queried live (cached ten minutes, `?refresh=1` to force) with curated fallbacks, feeding the chat selector.
+- **`VaultProviderCard`**: the six copy-pasted provider cards are now one component with masked chip → Reveal/Hide → copy, Test with inline diagnostics (latency · model count · balance · live model chips), and a wrapping action row that stays usable at any width.
+- **Chat Model Selector**: grouped per provider (`Gemini`, `OpenAI`, `Claude`, `DeepSeek`, `OpenRouter`, `Custom`) with **`· curated`** entries for the shipped defaults and **`· live`** entries appended from the provider's own `/models` response, plus a refresh button and a `selene:vault-updated` event so saving or testing a key repopulates the list immediately. Selections travel as `provider:model` and are decoded server-side into `preferredProvider` + `modelOverride`.
+- **Security Invariants**: keys remain AES-256-GCM encrypted at rest (PBKDF2-SHA512 × 100,000 over HWID + MachineGuid + OS user) in the Windows registry / local vault file; decryption happens in-process only; probes originate from the operator's machine; nothing is uploaded to Selene infrastructure.
+
+#### 🧱 4. Resize Bounds & Overflow Discipline
+- **Shared Layout Helpers (`src/lib/ui/resize.ts`)**: `clamp`, `readStoredNumber`, `storeNumber`, `maxDockWidthForViewport` and a `useContainerWidth` ResizeObserver hook so panels adapt to their *own* width rather than global breakpoints.
+- **Chat Dock**: bounds tightened to **340–760 px**, upper bound further clamped to leave 420 px of editor, width persisted in `selene.chat.dock-width`, and re-clamped on window resize so the dock can never collapse the canvas.
+- **Compact Header**: below 430 px of panel width the engine labels, mode label and transport readout collapse to icons, the model selector shrinks, and every row wraps instead of overflowing.
+- **Vault Modal**: `max-w-2xl`, `min-h-[380px]`, `max-h-[92vh]` with a scrollable body, wrapping tabs, and a provider card whose masked chip, reveal button, key field and Save/Test/Delete actions reflow on narrow windows.
+
+#### 🧪 5. Build, Verification & Release Hygiene
+- **`esbuild` devDependency**: the samples compile gate now has a first-class parser dependency instead of relying on a transitive install, so `npm run validate:samples` fails loudly rather than soft-skipping.
+- **Extended Route Harness**: `tools/scripts/verify-chat-routes.mjs` additionally probes `/api/antigravity/status` (models + quota), `/api/vault/models`, `/api/vault/test` (classified failure for an unreachable endpoint) and `/api/vault/reveal` (hosted guard), alongside the existing guarded/turbo/yolo chat, tool-projection, search and health probes.
+- **Version Synchronizer**: v0.6.3 propagated across all 24 targets (web, Tauri, Cargo, Electron, desktop bundle, mobile, workflows, docs and tooling scripts), plus the git workspace fixtures, tag verbs and modal placeholders.
+
+---
+
+## [0.6.2] - 2026-12-03
+
+### ⚡ The Operating-Modes & Visual Git Forge Edition: Guarded / Turbo / YOLO Agent Autonomy, Approval-Gated Sandbox Commands, Grounded Web Search, a Full Commit-Graph Workspace, Live Actions Run Watching, and a Samples Compile Gate
+
+This hotfix turns both chat engines into configurable agents with explicit operating modes, and rebuilds the Git extension into a visual workspace with a branch graph, a workflow runner and a command deck:
+
+#### 🛡️ 1. Operating Modes for Both Engines
+- **Three Modes, One Contract (`chat-protocol.ts`)**: `default` (Guarded), `turbo` (Antigravity autonomy) and `yolo` (BYOK Delphic Oracle autonomy) ship as a single `ChatOperatingMode` type, with `normalizeChatMode`, `autonomousModeFor`, `isAutonomousMode`, `chatModeLabel` and `describePrivilegedTool` helpers shared by server routes, transports and UI.
+- **Guarded (default)**: document writes still apply instantly, but `run_command` and `web_search` are *proposed* — the assistant emits a tool call with `requiresApproval: true`, the panel renders an Approve/Deny card, and nothing touches the host until the operator decides. Approving executes the action, patches the persisted tool call with its real output and continues the turn automatically; denying records the refusal in the transcript so the model adapts instead of retrying.
+- **Turbo (Antigravity)**: the ACP bridge auto-approves every `session/request_permission` reverse request, emits an audit `permission-request` event for each granted action, and best-effort switches the agent into its own accept/yolo session mode (`session/set_mode`) when the CLI advertises one. Guarded Antigravity turns deny host actions and surface a "blocked — switch to Turbo" notice.
+- **YOLO (BYOK Oracle)**: privileged tools are marked `requiresApproval: false`, so the panel executes them immediately, streams the result back into the conversation, and caps autonomous tool rounds at two to prevent runaway loops.
+- **Mode Persistence & UI**: modes are stored per engine (`selene.chat.mode.oracle` / `selene.chat.mode.antigravity`) so Turbo never leaks into the BYOK tab; a shield/zap chip in the chat header toggles Guarded ↔ autonomous, the meta strip shows the active mode, and the empty state explains the current policy.
+- **Mode-Aware Prompts**: `buildSystemPrompt` now injects explicit Guarded/YOLO operating instructions (approval semantics, batching, citation requirements), and the offline Oracle scaffold reports which mode is active.
+
+#### 🌐 2. Grounded Host Actions
+- **Privileged Tools**: `run_command` (command + purpose) and `web_search` (query + rationale) are declared without a server-side `execute`, so they project to the client as approval descriptors instead of executing inside the route.
+- **Sandbox Executor (`runSandboxCommand`)**: approved commands run through the hardened `/api/terminal/exec` Forge sandbox (restricted-pattern gate, sanitized env, 10s timeout) and their stdout/stderr/exit codes render in the tool card.
+- **Web Search Bridge (`/api/ai/search`)**: new read-only provider-cascade route (Tavily → Brave → keyless DuckDuckGo HTML), 12s timeout, entity-decoded titles, deduplicated URLs and no raw HTML pass-through.
+- **New Protocol Event**: `permission-request` (`action`, `summary`, `detail`, `policy: ask | auto | denied`) records both approved-by-policy and blocked actions in the transcript stream.
+
+#### 🌳 3. Visual Git Workspace
+- **Commit Graph (`GitCommitGraph.tsx`)**: lane-computed SVG history with bezier parent edges, merge-node rings, HEAD marker, per-branch colour coding, tag and branch refs, author/time/sha metadata, branch filter chips and commit search.
+- **Commit Inspector**: selected-commit sidebar with ancestors, churn stats, copy-sha and one-click tagging.
+- **Branch Deck (`GitBranchesPanel.tsx`)**: create/checkout/merge/delete branches with ahead/behind counters, protected-branch guards, upstream labels and a full tag ledger.
+- **Actions Runner (`GitActionsPanel.tsx`, `lib/git/actions.ts`)**: local GitHub-Actions-style simulator with queued → in-progress → conclusion transitions every 1.5s, proportional step completion, per-step logs, live **watch**, **stop** and **re-run** controls, manual workflow dispatch, running/success/failure counters and finished-run pruning.
+- **Command Deck (`GitCommandPanel.tsx`)**: a Forge shell with a quick-command grid (`status`, `log`, `branches`, `commit`, `push`, `fetch`, `pull`, `stash`, `tag`, `reset`), a commit composer, and a scrolling tone-coloured output console.
+- **Graph Store (`lib/git/graph.ts`)**: deterministic 30-commit seeded history (branch points, merges, tags), `layoutGitGraph` lane solver, versioned persistence (`selene.git.graph.v2`) and mutations for commit/branch/merge/tag/push/reset.
+- **Wiring**: the source-control drawer's header now opens the workspace modal and mirrors every real commit into the graph, so the sidebar, graph, branch list and command deck stay consistent.
+
+#### 🧪 4. Build & Release Hygiene
+- **Samples Compile Gate (`tools/scripts/validate-samples.mjs`)**: every `samples/*.md` showcase is validated in CI — balanced fences, an H1, esbuild syntax parsing of all `tsx`/`ts`/`js` fences, JSON parsing, mermaid diagram heads, and a cross-check that all 26 files are embedded as `folder: "samples"` starter templates. Wired into `npm test` as `validate:samples`.
+- **Editor Fix**: removed a stray `] );` JSX text fragment that rendered inside the chat header.
+- **Version Synchronizer**: v0.6.2 propagated across all 24 targets (web, Tauri, Cargo, Electron, desktop bundle, mobile, workflows, docs and tooling scripts).
+
+---
+
+## [0.6.1] - 2026-12-03
+
+### 🛰️ The Dual-Engine Chat Continuum: Delphic Oracle Streaming Chat, Antigravity ACP Engine, Persistent Local Chat History, and Editor Toolbar Hotfixes
+
+This hotfix overhaul replaces the legacy one-shot copilot prompt with a full conversation surface, adds a second, locally-hosted inference engine driven by the Antigravity ACP CLI, and repairs the editor toolbar regressions introduced in 0.6.0:
+
+#### 💬 1. Selene Chat — Streaming, Multi-Turn, Engine-Agnostic
+- **Single NDJSON Wire Protocol (`chat-protocol.ts`)**: Oracle and Antigravity now emit identical newline-delimited JSON events (`meta`, `text`, `reasoning`, `tool-call`, `tool-result`, `notice`, `error`, `done`), so the client ships exactly one parser.
+- **Single Streaming Transport (`chat-client.ts`)**: `streamChat()` posts through `apiFetch` (app attestation + hardware license token attached automatically), splits the NDJSON buffer incrementally, honours `AbortSignal`, and surfaces `ChatTransportError` with server-side diagnostic codes.
+- **Docked Chat Panel (`SeleneChatPanel.tsx`)**: Draggable right-hand dock (320–760px) opened from the toolbar **Chat** button or `Ctrl+Shift+K`, with live streaming text, collapsible reasoning traces, per-tool-call status cards, provider/model transport badge, stop-generation control, and prompt suggestions grounded in the active document.
+- **Delphic Oracle Chat Route (`/api/ai/chat`)**: Multi-step Vercel AI SDK streaming (`stepCountIs`) with server-executed `insert_markdown` / `insert_mermaid` tools; canvas mutations are applied client-side from `tool-call` events so the document never desyncs from the transcript.
+- **Antigravity Engine (`/api/antigravity/chat`, `/api/antigravity/status`)**: Drives the locally installed `agy acp` CLI over stdio (configurable via `SELENE_AGY_COMMAND`), streams its output in the same protocol, and reports availability/model/auto-approve telemetry for the engine switcher badge. Engine choice persists to `selene.chat.engine`. When the CLI is missing (e.g. on a hosted deploy) the route degrades gracefully with an actionable "CLI not found on this host" notice instead of a raw `spawn ENOENT` string.
+- **Injection-Proof Markdown Renderer (`MarkdownLite.tsx`)**: No `dangerouslySetInnerHTML`, no raw HTML pass-through — headings, fenced code, pipe tables, blockquotes, nested lists, rules, bold/italic/strike, inline code, and `http(s)`-only links rendered as React nodes.
+- **Tool-Aware Message Bubbles (`ChatMessageBubble.tsx`)**: User/assistant bubbles with collapsible reasoning, tool-call cards (spinner/running, failed, success + JSON input), copy-to-clipboard, and one-click **Insert into document**.
+
+#### 🗂️ 2. Persistent Workspace Chat History
+- **Local Store (`chat-history.ts`)**: Versioned (`selene.chat.store.v1`) localStorage store with sessions, per-workspace active pointers, archive/restore, delete, and quota-safe best-effort writes.
+- **Workspace-Foldered Sidebar (`ChatHistorySidebar.tsx`)**: History grouped by document folder with active/archived counts, relative timestamps, message counts, and first-message previews; pointer-drag resizable (140–340px) and persisted.
+- **Live Store Sync (`useChatStore.ts`)**: Cross-tab `storage` events plus in-page change events keep every chat surface in sync; snapshots hydrate lazily so no state is set inside effects.
+
+#### 🛠️ 3. Editor Toolbar & Stability Fixes
+- **Toolbar Command Strip**: Removed the duplicated command block, added edge scroll affordances with fade hints, and pinned Chat / Deck Mode / Copy MD / Publish actions so they never scroll out of reach.
+- **Chat Insert Pipeline (`SeleneEditor`)**: `handleChatInsertMarkdown` (cursor or append placement) and `handleChatInsertMermaid` write through TipTap when the canvas is live, falling back to the raw markdown buffer — including the Markdown-only view.
+- **Route Segment Config**: Streaming chat routes declare explicit `maxDuration` budgets (120s chat, 30s status probe) so long completions are not truncated by platform defaults.
+
+---
+
 ## [0.6.0] - 2026-11-20
+
+
 
 ### 🔮 The Delphic Multi-Engine AI & Cloud Harmony Edition: Vercel AI SDK, Multi-Provider BYOK (DeepSeek, OpenRouter, OpenAI, Claude, Gemini, Local LLMs), Next.js 16.4.6, Mobile Cloud Vault Sync, and Apollo's Lyre Harmonic Haptics
 

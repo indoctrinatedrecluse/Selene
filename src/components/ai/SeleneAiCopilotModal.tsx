@@ -131,8 +131,15 @@ export function SeleneAiCopilotModal({
         setGeneratedOutput(data.generatedContent);
         if (data.provider) setGeneratedSource(data.provider);
         if (data.note) setNoteMessage(data.note);
+        if (data.warning?.title) {
+          setNoteMessage(
+            `${data.warning.title}: ${data.warning.hint || data.warning.message}` +
+              (data.note ? ` — ${data.note}` : "")
+          );
+        }
       } else {
         setGeneratedOutput(`// Error: ${data.message || "Failed to generate"}`);
+        if (data.details) setNoteMessage(String(data.details));
       }
     } catch (err) {
       setGeneratedOutput(`// Network Error: ${String(err)}`);

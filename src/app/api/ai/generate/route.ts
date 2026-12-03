@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateText } from "ai";
 import { resolveOracleModel } from "@/lib/ai/delphic-oracle";
+import { classifyProviderError, type ProviderIssue } from "@/lib/ai/provider-diagnostics";
 import { AIProvider } from "@/lib/security/secure-vault";
 
 export interface AiGenerateRequest {
@@ -32,6 +33,10 @@ export async function POST(req: NextRequest) {
       preferredProvider: body.preferredProvider,
       modelOverride: body.modelOverride,
     });
+
+    // Captured when a live provider fails so the fallback can explain *why*
+    // instead of silently returning a template.
+    let providerIssue: ProviderIssue | null = null;
 
     if (oracle) {
       let systemInstruction = "";
@@ -70,7 +75,10 @@ Respond ONLY with the LaTeX formula enclosed in markdown code fences \`\`\`math 
           });
         }
       } catch (err) {
-        console.warn(`Oracle generator (${oracle.provider}/${oracle.modelId}) error:`, err);
+        providerIssue = classifyProviderError(oracle.provider, err);
+        console.warn(
+          `Oracle generator (${oracle.provider}/${oracle.modelId}) error: ${providerIssue.kind}`
+        );
       }
     }
 
@@ -230,7 +238,10 @@ export default function Component() {
       content: fallbackCode,
       code: fallbackCode,
       provider: "offline-heuristic",
-      note: "Tip: Save your API key in License & Vault settings to enable unrestricted live generative AI across DeepSeek, OpenRouter, Gemini, and OpenAI!",
+      note: providerIssue
+        ? `${providerIssue.title}: ${providerIssue.hint || providerIssue.message} Showing the offline template instead.`
+        : "Tip: Save your API key in License & Vault settings to enable unrestricted live generative AI across DeepSeek, OpenRouter, Gemini, and OpenAI!",
+      warning: providerIssue ?? undefined,
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);

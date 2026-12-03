@@ -404,6 +404,29 @@ export async function retrieveAIKeyConfig(provider: AIProvider): Promise<AIKeyCo
 }
 
 /**
+ * Decrypts a provider key for an explicit, user-initiated reveal (or a live
+ * connection test) in the local UI. Callers must never log the result or send it
+ * off-device: keys stored in this vault are hardware-bound and stay here.
+ */
+export async function revealAIKey(provider: AIProvider): Promise<AIKeyConfig | null> {
+  return retrieveAIKeyConfig(provider);
+}
+
+/**
+ * True when Selene runs on a hosted/managed runtime (Cloud Run, Vercel) instead
+ * of the operator's own machine. Local-only vault operations refuse to run there
+ * so a plaintext key can never be served over the public web.
+ */
+export function isHostedRuntime(): boolean {
+  return Boolean(
+    process.env.K_SERVICE ||
+      process.env.SELENE_HOSTED === "1" ||
+      process.env.VERCEL ||
+      process.env.AWS_LAMBDA_FUNCTION_NAME
+  );
+}
+
+/**
  * Removes an AI API key and custom config from the vault.
  */
 export async function removeAIKey(provider: AIProvider): Promise<void> {

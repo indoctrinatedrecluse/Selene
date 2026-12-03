@@ -119,3 +119,35 @@ FROM telemetry_logs
 GROUP BY region
 ORDER BY mean_latency ASC;
 ```
+
+---
+
+## 🤖 6. Dual-Engine AI Chat & Operating Modes
+
+Toggle the docked chat with the toolbar **Chat** button or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>, then pick an engine and an operating mode:
+
+| Mode | Engine | Document edits | Sandbox commands | Web search |
+| --- | --- | --- | --- | --- |
+| 🛡️ **Guarded** (default) | both | applied instantly | **approval card** | **approval card** |
+| ⚡ **Turbo** | Antigravity `agy acp` | autonomous | auto-approved, audited | auto-approved |
+| 🚀 **YOLO** | Delphic Oracle (BYOK) | autonomous | auto-run through the Forge sandbox | auto-run with citations |
+
+Each mode persists per engine (`selene.chat.mode.oracle` / `selene.chat.mode.antigravity`), and every privileged action emits a `permission-request` event so the transcript keeps a full audit trail.
+
+```mermaid
+sequenceDiagram
+    participant U as Operator
+    participant P as Selene Chat
+    participant O as Delphic Oracle
+    participant S as Forge Sandbox
+    U->>P: "Check the repo status"
+    P->>O: stream prompt + mode
+    O-->>P: tool-call run_command (guarded)
+    P->>U: approval card
+    U-->>P: Approve
+    P->>S: POST /api/terminal/exec
+    S-->>P: stdout + exit code
+    P->>O: tool-result
+    O-->>P: final answer
+```
+
