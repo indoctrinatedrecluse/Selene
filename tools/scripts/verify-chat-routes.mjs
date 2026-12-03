@@ -176,10 +176,23 @@ async function probeVaultReveal() {
   process.stdout.write(`${(await res.text()).slice(0, 400)}\n`);
 }
 
+async function probeVaultWriteGuard() {
+  const path = "/api/vault/keys";
+  process.stdout.write(`\n=== Vault write guard (${path}) ===\n`);
+  const res = await fetch(BASE + path, {
+    method: "POST",
+    headers: headers("POST", path),
+    body: JSON.stringify({ provider: "gemini", apiKey: "probe-not-a-real-key" }),
+  });
+  process.stdout.write(`status: ${res.status} (403 expected on hosted, 200 locally)\n`);
+  process.stdout.write(`${(await res.text()).slice(0, 300)}\n`);
+}
+
 await probeHealth();
 await probeSearch();
 await probeAntigravityStatus();
 await probeVaultCatalog();
 await probeVaultTest();
 await probeVaultReveal();
+await probeVaultWriteGuard();
 
