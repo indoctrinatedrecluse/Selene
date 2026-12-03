@@ -1,10 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   getAIKeysMetadata,
+  isHostedRuntime,
   storeAIKey,
   removeAIKey,
   AIProvider,
 } from "@/lib/security/secure-vault";
+
+/** True when this backend must never accept key material (hosted deployments). */
+function vaultWritesBlocked(): boolean {
+  return isHostedRuntime() && process.env.SELENE_ALLOW_REMOTE_VAULT_WRITE !== "1";
+}
 
 export async function GET() {
   try {
@@ -20,6 +26,17 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  if (vaultWritesBlocked()) {
+    return NextResponse.json(
+      {
+        success: false,
+        message:
+          "Key storage is local-only. Selene never accepts API keys on a hosted backend — open the desktop app (or a local build) to save this key. It is encrypted with AES-256-GCM on your own machine.",
+      },
+      { status: 403, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   try {
     const body = await req.json();
     const provider = body.provider as AIProvider;
