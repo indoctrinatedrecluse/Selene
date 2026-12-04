@@ -65,8 +65,11 @@ jobs:
             echo "Release $TAG already exists; refreshing title and notes."
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes-file .github/RELEASE_NOTES.md
           else
+            # No --verify-tag here: it aborts the whole pipeline whenever the
+            # release is prepared before the tag exists (workflow_dispatch).
+            # `--target` pins the tag to the commit that produced these assets.
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" \
-              --notes-file .github/RELEASE_NOTES.md --verify-tag
+              --notes-file .github/RELEASE_NOTES.md --target "$GITHUB_SHA"
           fi
 
   build-desktop-tauri:
