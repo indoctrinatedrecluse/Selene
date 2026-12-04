@@ -1,0 +1,18 @@
+## 🌙 Selene — Titan Edition
+
+Welcome to the official native release of **Selene — The Hypermodern Technical Document & Code Canvas**.
+
+### 🛠️ What changed in this release
+- **Updates work again** — the release-metadata endpoint is now reachable from the client, so the updater reports the real version instead of `401`.
+- **No phantom installs** — the in-place *Install now* button only appears when a signed build is actually pending; otherwise the modal says you are current.
+- **Calmer start-up copy** — the splash and boot screens speak in plain, friendly lines instead of engine internals.
+
+### 📦 Included Distributions
+- **Windows**: `.msi` installer and `.exe` (NSIS) setup
+- **macOS**: `.dmg` disk image (Apple Silicon / arm64)
+- **Linux**: Debian `.deb` package
+- **Android**: Flutter release APK (`.apk`)
+
+Signed in-place updates are published for every desktop target as `latest.json` alongside the packages above.
+
+See [CHANGELOG.md](https://github.com/indoctrinatedrecluse/Selene/blob/main/CHANGELOG.md) for full release details.

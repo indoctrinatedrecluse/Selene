@@ -40,9 +40,35 @@ jobs:
       - name: Compile Next.js Production Build
         run: npm run build
 
+  prepare-release:
+    name: Prepare GitHub Release
+    needs: test-and-verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Create or update the release shell
+        # Creating the release here (with `gh`, which uses the run token
+        # directly) keeps tauri-action on the asset-upload path only: its
+        # `create-a-release` call fails with
+        # "Resource not accessible by integration" on this repository.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event.inputs.version || github.ref_name }}"
+          TITLE="Selene ${TAG} — Titan Edition"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; refreshing title and notes."
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes-file .github/RELEASE_NOTES.md
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" \
+              --notes-file .github/RELEASE_NOTES.md --verify-tag
+          fi
+
   build-desktop-tauri:
     name: Build Desktop Artifacts (${{ matrix.platform }})
-    needs: test-and-verify
+    needs: [test-and-verify, prepare-release]
     strategy:
       fail-fast: false
       matrix:
@@ -100,28 +126,9 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.event.inputs.version || github.ref_name }}
-          releaseName: 'Selene ${{ github.ref_name }} — Titan Edition'
-          releaseBody: |
-            ## 🌙 Selene ${{ github.ref_name }} — Titan Edition
-
-            Welcome to the official native release of **Selene — The Hypermodern Technical Document & Code Canvas**.
-
-            ### 🛠️ What changed in this release
-            - **Updates work again** — the release-metadata endpoint is now reachable from the client, so the updater reports the real version instead of `401`.
-            - **No phantom installs** — the in-place *Install now* button only appears when a signed build is actually pending; otherwise the modal says you are current.
-            - **Calmer start-up copy** — the splash and boot screens speak in plain, friendly lines instead of engine internals.
-
-            ### 📦 Included Distributions
-            - **Windows**: `.msi` installer and `.exe` (NSIS) setup
-            - **macOS**: `.dmg` disk image (Apple Silicon / arm64)
-            - **Linux**: Debian `.deb` package
-            - **Android**: Flutter release APK (`.apk`)
-
-            Signed in-place updates are published for every desktop target as `latest.json` alongside the packages above.
-
-            See [CHANGELOG.md](https://github.com/indoctrinatedrecluse/Selene/blob/main/CHANGELOG.md) for full release details.
-          releaseDraft: false
-          prerelease: false
+          # Title, body and release creation are handled by the
+          # `prepare-release` job; tauri-action only attaches the signed
+          # bundles and the per-platform `latest.json` manifest.
           args: ${{ matrix.args }}
 
   build-mobile-android:
