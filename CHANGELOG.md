@@ -7,6 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.6.4] - 2026-12-04
+
+### 🛠️ The Updater, Persistence & Unified Vault Edition: A Working In-App Auto-Updater, a Local-First Desktop Engine, Uninstall-Proof License & Key Storage, a Scrollable Top Bar, a Unified Key Vault Modal on Desktop *and* Android, and Mobile BYOK Chat
+
+This release repairs the parts of the product that silently did not work. The auto-updater never had a manifest, a signing key or a plugin — so no prompt could ever appear; the packaged desktop app redirected to the hosted Cloud Run build, so every license activation and every key write landed in an ephemeral container and vanished on reboot; and the top bar clipped its own buttons with no way to reach them. All three are fixed, and the mobile app gains the vault + BYOK chat parity it was missing.
+
+#### 🔄 1. Auto-Updater Actually Works Now (`src-tauri`, `.github/workflows/release.yml`)
+- **Root cause was absence, not misconfiguration**: there was no `tauri-plugin-updater` (crate, JS package, builder registration or capability), no `plugins.updater.pubkey`/`endpoints`, no `bundle.createUpdaterArtifacts`, no minisign keypair, no signing secrets in CI and no `latest.json` — so there was no manifest for a client to read. v0.6.3 shipped installers only.
+- **Signed updater pipeline**: a minisign keypair now exists, `TAURI_SIGNING_PRIVATE_KEY` + `_PASSWORD` are repository secrets, `bundle.createUpdaterArtifacts: true` makes every build emit signed packages, and `tauri-action` publishes them with a per-platform `latest.json` manifest at `releases/latest/download/latest.json`.
+- **Two update surfaces**: a background probe 12 s after launch offers a native *Install now / Later* dialog, and the *Updates* modal grows a "Signed in-place updater (desktop)" card that calls `check_for_update` / `install_update` over Tauri IPC and reports classified failures instead of dying silently. Already-current installs stay quiet.
+- **Mobile**: `update_service.dart` reads its version from a single constant, keeps matching the `selene-v*-android.apk` asset, and a startup probe now offers an *Update* snackbar that opens the Hermes sheet.
+
+
+#### 🖥️ 2. Local-First Desktop Engine (licence, keys and diagnostics finally persist)
+- **The bug**: `desktop-dist/index.html` redirected the Tauri window to the hosted Cloud Run app, so `getLicenseStatus()`, the encrypted vault and every `/api/*` call executed inside an ephemeral container. That is why a licensed machine reverted to Trial after every reboot, why keys never survived an update, and why Reveal was refused (hosted guard) inside the desktop app.
+- **The fix**: installers now ship the Next.js engine (`tools/scripts/build-desktop-engine.mjs` assembles `.next/standalone` plus static assets and copies the runner's Node runtime as the `selene-engine` sidecar). The Rust shell spawns it on `127.0.0.1:4820`, drains its pipes, kills it on exit, and the splash probes `http://127.0.0.1:4820/api/health` before navigating — falling back to the hosted canvas only if the local engine fails.
+- **Persistent state directory (`src/lib/storage/selene-paths.ts`)**: licence anchors and vault files now resolve to `%APPDATA%\Selene` on Windows (surviving uninstall, reinstall and in-place updates) before falling back to the old `~/.selene`/AppData locations, with one-time migration of `registry.json`, `vault.json` and `.titan_anchor`. Encrypted keys already lived in `HKCU\Software\Selene\Vault` — which also survives uninstall — so they are now actually *used* by the desktop app.
+- **`/api/health`** reports which engine answered (`local-desktop` vs `hosted`) and is readable cross-origin so the splash probe works.
+
+#### 📜 3. Scrollable Top Bar (`src/components/ui/HorizontalScroller.tsx`)
+- The header is now a wheel-scrollable strip: hovering anywhere over it and scrolling down/up pans right/left, trackpad horizontal gestures keep native behaviour, scrollbars are suppressed, and child groups use `shrink-0` so nothing is clipped away — the Lyre, Key Vault, Orbit, Tips, Mesh and view-mode buttons are reachable at any window size, including maximized-to-minimized transitions.
+- Resize-aware hints recompute on window and container resize, and the strip becomes keyboard-scrollable when it overflows.
+
+#### 🔐 4. Unified API Key Vault (desktop + Android)
+- **Desktop**: a new theme-consistent `SeleneVaultModal` (header button "Key Vault") wraps a shared `VaultPanel` with provider search, a "configured only" filter, live counters, and the full per-provider card (Save, Reveal/Hide, Copy, Test, Remove, live model chips, balance line, classified error card). The licence modal's vault tab keeps working unchanged.
+- **Android**: `KeyVaultService` + `KeyVaultSheet` bring the same flow to mobile — store, mask, reveal, copy, test, remove — with keys sealed on-device using an HMAC-SHA256 counter-mode keystream plus an authentication tag derived from a random per-install seed, a static pepper and the device fingerprint, mirrored to the app support directory so they survive app updates. Reachable from a key icon in the app bar and a "Key Vault (N keys)" menu entry.
+
+#### 🤖 5. Mobile BYOK Chat Parity
+- **`ByokChatService`**: direct streaming to Gemini (`:streamGenerateContent`, SSE), OpenAI-compatible providers (OpenAI, DeepSeek, OpenRouter) and Anthropic Messages, straight from the phone — the Selene backend is not in the path, so keys never leave the device.
+- **Parity details**: provider chips + live model dropdown, token usage chips (`N in · N out · ~$0.000278`), the same error vocabulary as desktop (`insufficient-credits`, `invalid-key`, `quota-exhausted`, `rate-limit`, `model-unavailable`, `provider-outage`, `network`) with hints and console links, and an *Insert* action that appends a response into the document.
+
+#### 🧪 6. Real-Key Verification (DeepSeek + Google AI Studio) and the Fixes It Found
+- Verified against live endpoints from the operator's machine: DeepSeek save → masked chip → reveal → test → chat round-trip, and the same for a Gemini AI Studio key.
+- **Gemini prepay exhaustion classified correctly**: an AI Studio key with an empty prepaid wallet answers `402 RESOURCE_EXHAUSTED` ("prepayment credits are depleted"). The classifier now recognises prepay/depletion wording and points at `https://ai.studio/projects` instead of calling the key invalid.
+- **DeepSeek alias false-negative fixed**: `/models` now advertises `deepseek-flash` and `deepseek-v4-pro` while `deepseek-chat`/`deepseek-reasoner` remain working aliases. `resolveModelSupport()` (with `MODEL_ALIASES` and `models/`-prefix tolerance for Gemini) stops reporting a working saved model as "not in list"; both live ids were added to the curated list and the price table so cost estimates keep working.
+- **`provider`/`model` accepted directly by `/api/ai/chat`**: previously only `modelOverride`/`preferredProvider` were honoured, which silently routed mobile-style payloads to the default provider (a `deepseek` request answered as `gemini`). Explicit `provider` + `model` now round-trip and stream with usage telemetry.
+
+#### 🧱 7. Verification & Release Hygiene
+- `npx tsc --noEmit`, `npx eslint src`, `npm run build`, `flutter analyze` (0 issues) and `flutter test` (13/13) all pass; the release workflow builds the bundled engine before bundling and requires the signing secrets.
+- Version 0.6.4 propagated across web (`src/lib/version.ts`), Tauri (`tauri.conf.json`, `Cargo.toml`), `package.json`, desktop splash, mobile (`pubspec.yaml`, `selene_version.dart`, updater, licence handshake), README and workflows.
+
+---
+
 ## [0.6.3] - 2026-12-04
 
 ### 🩺 The Provider Diagnostics & Vault Reveal Edition: Per-Provider Failure Triage, Token/Credit/Quota Telemetry, Reveal · Test Connection in the Key Vault, and Live Model Discovery

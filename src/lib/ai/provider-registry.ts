@@ -111,7 +111,7 @@ export const CURATED_MODELS: Record<AIProvider, string[]> = {
     "claude-3-5-haiku-20241022",
     "claude-sonnet-4-20250514",
   ],
-  deepseek: ["deepseek-chat", "deepseek-reasoner"],
+  deepseek: ["deepseek-chat", "deepseek-reasoner", "deepseek-flash", "deepseek-v4-pro"],
   openrouter: ["google/gemini-2.5-flash", "anthropic/claude-sonnet-4", "openai/gpt-4o"],
   custom: ["llama3", "qwen2.5-coder", "mistral"],
 };
@@ -144,6 +144,9 @@ const PRICING: Array<{ match: RegExp; pricing: ModelPricing }> = [
   { match: /^claude-opus-4/, pricing: { input: 15, output: 75 } },
   { match: /^deepseek-chat/, pricing: { input: 0.27, output: 1.1 } },
   { match: /^deepseek-reasoner/, pricing: { input: 0.55, output: 2.19 } },
+  // Newer DeepSeek V4 endpoints exposed by /models (verified live 2026-12).
+  { match: /^deepseek-flash/, pricing: { input: 0.27, output: 1.1 } },
+  { match: /^deepseek-v4-pro/, pricing: { input: 0.55, output: 2.19 } },
 ];
 
 export function lookupPricing(

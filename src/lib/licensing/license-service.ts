@@ -51,6 +51,7 @@ export interface ActivationResponse {
 import { getHardwareFingerprint } from "@/lib/security/hwid";
 import { saveEncryptedLicenseKey, getDecryptedLicenseKey } from "@/lib/security/secure-vault";
 import { issueLicenseToken } from "@/lib/security/attestation";
+import { resolveSeleneDataDir } from "@/lib/storage/selene-paths";
 
 export { getHardwareFingerprint };
 
@@ -59,46 +60,12 @@ const inMemoryRegistryStore: Record<string, string> = {};
 
 /**
  * Returns a guaranteed writable directory for Selene storage across all operating systems and containers.
+ * Prefers the Roaming AppData location on Windows so state survives uninstall/update.
  */
 export function getSafeSeleneDir(): string {
   if (resolvedSeleneDir) return resolvedSeleneDir;
-
-  const candidates: string[] = [
-    process.env.SELENE_DATA_DIR || "",
-    path.join(os.homedir(), ".selene"),
-    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "Selene") : "",
-    "/home/nextjs/.selene",
-    "/tmp/data/.selene",
-    path.join(os.tmpdir(), ".selene"),
-    path.join(process.cwd(), ".selene"),
-  ].filter(Boolean);
-
-  for (const candidate of candidates) {
-    try {
-      if (!fs.existsSync(candidate)) {
-        fs.mkdirSync(candidate, { recursive: true });
-      }
-      const testFile = path.join(candidate, `.write_probe_${process.pid}_${Date.now()}`);
-      fs.writeFileSync(testFile, "probe", "utf-8");
-      fs.unlinkSync(testFile);
-      resolvedSeleneDir = candidate;
-      return candidate;
-    } catch {
-      // Continue to next candidate
-    }
-  }
-
-  try {
-    const tmpFallback = path.join(os.tmpdir(), "selene_runtime");
-    if (!fs.existsSync(tmpFallback)) {
-      fs.mkdirSync(tmpFallback, { recursive: true });
-    }
-    resolvedSeleneDir = tmpFallback;
-    return tmpFallback;
-  } catch {
-    resolvedSeleneDir = os.tmpdir();
-    return resolvedSeleneDir;
-  }
+  resolvedSeleneDir = resolveSeleneDataDir();
+  return resolvedSeleneDir;
 }
 
 /**

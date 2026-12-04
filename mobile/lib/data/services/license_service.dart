@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../selene_version.dart';
 
 enum LicenseTier { admin, dev, user, trial }
 
@@ -464,7 +465,7 @@ class LicenseService extends ChangeNotifier {
         'hwid': hwid,
         'machine_name': 'Android Mobile',
         'platform': 'android-flutter',
-        'app_version': '0.6.3',
+        'app_version': seleneAppVersion,
       };
 
       if (tier != 'ADMIN') {

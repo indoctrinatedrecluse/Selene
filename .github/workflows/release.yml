@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version tag (e.g. v0.6.3)'
+        description: 'Release version tag (e.g. v0.6.4)'
         required: true
-        default: 'v0.6.3'
+        default: 'v0.6.4'
 
 permissions:
   contents: write
@@ -86,10 +86,15 @@ jobs:
       - name: Build Next.js Production Assets
         run: npm run build
 
+      - name: Assemble Bundled Desktop Engine
+        run: node tools/scripts/build-desktop-engine.mjs
+
       - name: Build Tauri Desktop Package
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: 'Selene ${{ github.ref_name }} — Titan Edition'
@@ -97,6 +102,12 @@ jobs:
             ## 🌙 Selene ${{ github.ref_name }} — Titan Edition
             
             Welcome to the official native desktop release of **Selene — The Hypermodern Technical Document & Code Canvas**.
+            
+            ### 🛠️ What changed in this release
+            - **Working in-app auto-updater** — signed updater artifacts plus a `latest.json` manifest, so Selene now offers to update itself in place (Windows `.nsis`, macOS `.app.tar.gz`, Linux `.AppImage`).
+            - **Local-first desktop engine** — installers now ship the Selene engine and serve it from `127.0.0.1`, so licenses, encrypted API keys, git and AI diagnostics persist on your machine instead of an ephemeral container.
+            - **Scrollable top bar** — every action (including Lyre and Key Vault) stays reachable at any window size.
+            - **Unified API Key Vault** — one modal for storing, revealing and testing your own provider keys.
             
             ### 📦 Included Distributions:
             - **Windows**: `.msi` Installer & Portable `.exe`

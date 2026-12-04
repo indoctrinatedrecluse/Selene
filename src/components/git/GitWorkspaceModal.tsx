@@ -204,7 +204,7 @@ export function GitWorkspaceModal({ isOpen, onClose, documents = [] }: GitWorksp
                         <input
                           value={tagDraft}
                           onChange={(event) => setTagDraft(event.target.value)}
-                          placeholder="v0.6.3"
+                          placeholder="v0.6.4"
                           className="min-w-0 flex-1 rounded border border-slate-800 bg-slate-950/70 px-1.5 py-0.5 font-mono text-[10.5px] text-slate-200 placeholder:text-slate-600 focus:border-amber-500/60 focus:outline-none"
                         />
                         <button

@@ -28,6 +28,16 @@ interface SeleneUpdateModalProps {
   autoCheckOnOpen?: boolean;
 }
 
+type TauriInvoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
+
+/** Returns the Tauri IPC bridge when Selene runs inside the desktop shell. */
+function getTauriInvoke(): TauriInvoke | null {
+  if (typeof window === "undefined") return null;
+  const bridge = (window as unknown as { __TAURI__?: { core?: { invoke?: TauriInvoke } } })
+    .__TAURI__;
+  return bridge?.core?.invoke ?? null;
+}
+
 export const SeleneUpdateModal: React.FC<SeleneUpdateModalProps> = ({
   isOpen,
   onClose,
@@ -35,6 +45,49 @@ export const SeleneUpdateModal: React.FC<SeleneUpdateModalProps> = ({
 }) => {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<UpdateCheckResult | null>(null);
+  const [installBusy, setInstallBusy] = useState(false);
+  const [installMessage, setInstallMessage] = useState<string | null>(null);
+  const [nativeVersion, setNativeVersion] = useState<string | null>(null);
+  const [desktopBridge, setDesktopBridge] = useState<TauriInvoke | null>(null);
+
+  useEffect(() => {
+    // Defer past the effect body so the bridge detection never triggers a
+    // cascading synchronous re-render (and stays hydration-safe).
+    const timer = window.setTimeout(() => setDesktopBridge(getTauriInvoke()), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  /** Asks the native updater for a pending signed release, if any. */
+  const fetchNativeVersion = useCallback(async (): Promise<string | null> => {
+    const invoke = getTauriInvoke();
+    if (!invoke) return null;
+    try {
+      const info = (await invoke("check_for_update")) as { version?: string } | null;
+      return info?.version ?? null;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const handleInstall = useCallback(async () => {
+    const invoke = getTauriInvoke();
+    if (!invoke) return;
+    setInstallBusy(true);
+    setInstallMessage(null);
+    try {
+      await invoke("install_update");
+      setInstallMessage("Update downloaded — Selene is restarting into the new build.");
+    } catch (err: unknown) {
+      const raw = err instanceof Error ? err.message : String(err);
+      setInstallMessage(
+        raw.includes("SELENE_UP_TO_DATE")
+          ? "This installation is already on the newest epoch."
+          : `Update failed: ${raw}`
+      );
+    } finally {
+      setInstallBusy(false);
+    }
+  }, []);
   const [userPlatform] = useState<"windows" | "macos" | "linux" | "android" | "other">(() =>
     detectUserPlatform()
   );
@@ -59,10 +112,15 @@ export const SeleneUpdateModal: React.FC<SeleneUpdateModalProps> = ({
         }
       });
     }
+    if (isOpen) {
+      fetchNativeVersion().then((version) => {
+        if (!isCancelled) setNativeVersion(version);
+      });
+    }
     return () => {
       isCancelled = true;
     };
-  }, [isOpen, autoCheckOnOpen, result]);
+  }, [isOpen, autoCheckOnOpen, result, fetchNativeVersion]);
 
   if (!isOpen) return null;
 
@@ -186,6 +244,38 @@ export const SeleneUpdateModal: React.FC<SeleneUpdateModalProps> = ({
               <div className="text-xs text-slate-300">
                 {result?.error || "Unable to retrieve release metadata. Check your network connection."}
               </div>
+            </div>
+          )}
+
+          {/* Desktop in-place update (Tauri signed updater) */}
+          {desktopBridge && (
+            <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-700/80 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <div className="min-w-0">
+                    <h4 className="text-xs font-semibold text-white">
+                      Signed in-place updater (desktop)
+                    </h4>
+                    <p className="text-[11px] text-slate-400 truncate">
+                      {nativeVersion
+                        ? `Selene ${nativeVersion} is signed and ready to install in place.`
+                        : "No signed update pending — this build is current."}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => void handleInstall()}
+                  disabled={installBusy}
+                  className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white text-xs font-semibold transition disabled:opacity-50"
+                >
+                  <Download className={`w-3.5 h-3.5 ${installBusy ? "animate-pulse" : ""}`} />
+                  <span>{installBusy ? "Installing..." : "Install now"}</span>
+                </button>
+              </div>
+              {installMessage && (
+                <p className="text-[11px] font-mono text-slate-300 break-words">{installMessage}</p>
+              )}
             </div>
           )}
 

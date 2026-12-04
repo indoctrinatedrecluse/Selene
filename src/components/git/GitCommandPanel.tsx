@@ -171,7 +171,7 @@ export function GitCommandPanel({
     { label: "fetch", icon: RefreshCw, action: () => run("fetch") },
     { label: "pull", icon: ArrowDownToLine, action: () => run("pull") },
     { label: "stash", icon: Archive, action: () => run("stash") },
-    { label: "tag v0.6.3", icon: Tag, action: () => run("tag v0.6.3") },
+    { label: "tag v0.6.4", icon: Tag, action: () => run("tag v0.6.4") },
     { label: "reset demo", icon: Trash2, action: () => run("reset") },
   ];
 

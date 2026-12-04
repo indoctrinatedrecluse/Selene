@@ -179,7 +179,7 @@ export function classifyProviderHttpError(
   const docsUrl = descriptor.consoleUrl;
 
   const creditsPattern =
-    /insufficient (credits|balance)|credit balance is too low|not enough credits|no credits|payment required|billing (hard )?limit/;
+    /insufficient (credits|balance)|credit balance is too low|not enough credits|no credits|payment required|billing (hard )?limit|prepay|prepayment|credits (are|were) depleted|balance is (zero|empty)/;
   const keyPattern =
     /api key not valid|invalid api key|incorrect api key|invalid_api_key|api key is invalid|api key expired/;
   const quotaPattern = /resource_exhausted|quota|rate limit|too many requests|usage limit/;
@@ -189,15 +189,19 @@ export function classifyProviderHttpError(
     /context length|maximum context|too many tokens|prompt is too long|context window/;
 
   if (status === 402 || creditsPattern.test(lower)) {
+    // Google AI Studio prepay mode reports an empty wallet as 402/RESOURCE_EXHAUSTED.
+    const geminiPrepay = provider === "gemini";
     return {
       kind: "insufficient-credits",
       title: `${descriptor.shortLabel} account is out of credits`,
       message:
         detail ||
         `The ${descriptor.shortLabel} account tied to this key has no remaining balance, so the request was not executed.`,
-      hint: "Top up the provider account, or switch provider in the vault / model selector. Keys stay on this machine.",
+      hint: geminiPrepay
+        ? "Top up the AI Studio project (prepaid credits) at https://ai.studio/projects, then re-run Test Connection. Keys stay on this machine."
+        : "Top up the provider account, or switch provider in the vault / model selector. Keys stay on this machine.",
       retryAfterSeconds: retryAfter,
-      docsUrl,
+      docsUrl: geminiPrepay ? "https://ai.studio/projects" : docsUrl,
     };
   }
 
@@ -662,6 +666,33 @@ export interface ProviderProbeOptions {
   model?: string;
 }
 
+/**
+ * Model ids that providers silently alias to the endpoint they actually serve.
+ * A live `/models` list never contains the alias, which used to make a working
+ * saved model look "unsupported" in the vault card.
+ */
+const MODEL_ALIASES: Partial<Record<AIProvider, Record<string, string>>> = {
+  deepseek: {
+    "deepseek-chat": "deepseek-flash",
+    "deepseek-reasoner": "deepseek-v4-pro",
+  },
+};
+
+/** Reports whether a saved model id is reachable, following known aliases. */
+export function resolveModelSupport(
+  provider: AIProvider,
+  model: string | undefined,
+  liveModels: string[]
+): boolean | null {
+  if (!model) return null;
+  if (liveModels.includes(model)) return true;
+  const alias = MODEL_ALIASES[provider]?.[model];
+  if (alias && liveModels.includes(alias)) return true;
+  // Gemini serves `models/gemini-...` while the selector stores the bare id.
+  if (provider === "gemini" && liveModels.includes(`models/${model}`)) return true;
+  return false;
+}
+
 /** Probes a provider: lists live models, reads the balance, classifies errors. */
 export async function probeProvider(
   provider: AIProvider,
@@ -705,7 +736,7 @@ export async function probeProvider(
       latencyMs: Date.now() - started,
       models,
       modelsTruncated: truncated,
-      modelSupported: config.model ? models.includes(config.model) : null,
+      modelSupported: resolveModelSupport(provider, config.model, models),
       balance,
       endpoint: config.endpoint,
       checkedAt: Date.now(),

@@ -90,6 +90,10 @@ export interface ChatRequestBody {
   documentContext?: string;
   preferredProvider?: string;
   modelOverride?: string;
+  /** Explicit provider id (mobile BYOK clients send this instead of modelOverride). */
+  provider?: string;
+  /** Explicit model id, paired with `provider`. */
+  model?: string;
   engine?: ChatEngineId;
   mode?: ChatOperatingMode;
 }

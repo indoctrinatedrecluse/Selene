@@ -1,14 +1,16 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capability for the Selene desktop window",
+  "description": "Default capability for the Selene desktop window (bundled local engine + hosted fallback)",
   "windows": ["main"],
   "remote": {
     "urls": [
-      "https://selene-h5zdysrkqa-uc.a.run.app",
-      "https://selene-h5zdysrkqa-uc.a.run.app/*",
+      "http://127.0.0.1:*",
+      "http://127.0.0.1:*/*",
       "http://localhost:*",
-      "http://localhost:*/*"
+      "http://localhost:*/*",
+      "https://selene-h5zdysrkqa-uc.a.run.app",
+      "https://selene-h5zdysrkqa-uc.a.run.app/*"
     ]
   },
   "permissions": [
@@ -16,6 +18,8 @@
     "shell:default",
     "dialog:default",
     "fs:default",
-    "notification:default"
+    "notification:default",
+    "process:default",
+    "updater:default"
   ]
 }

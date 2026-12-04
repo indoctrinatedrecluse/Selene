@@ -559,7 +559,7 @@ export function createGitTag(
 ): { ok: boolean; error?: string } {
   const tagName = name.trim();
   if (!/^v?[0-9A-Za-z._-]{1,40}$/.test(tagName)) {
-    return { ok: false, error: "Tags look like v0.6.3 or release-candidate." };
+    return { ok: false, error: "Tags look like v0.6.4 or release-candidate." };
   }
   const current = loadGitGraph();
   if (current.tags.some((tag) => tag.name === tagName)) {

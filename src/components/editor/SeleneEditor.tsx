@@ -22,6 +22,9 @@ import { saveChronosSnapshot } from "@/lib/chronos-store";
 import { SeleneAiCopilotModal } from "@/components/ai/SeleneAiCopilotModal";
 import { SeleneChatPanel } from "@/components/ai/SeleneChatPanel";
 import { SeleneUpdateModal } from "@/components/updates/SeleneUpdateModal";
+import { HorizontalScroller } from "@/components/ui/HorizontalScroller";
+import { SeleneVaultModal } from "@/components/license/SeleneVaultModal";
+import { KeyRound } from "lucide-react";
 import {
   loadDocuments,
   saveDocuments,
@@ -214,6 +217,7 @@ export function SeleneEditor() {
   const [isSavingDb, setIsSavingDb] = useState(false);
   const [licenseStatus, setLicenseStatus] = useState<LicenseStatus | null>(null);
   const [isLicenseModalOpen, setIsLicenseModalOpen] = useState(false);
+  const [isVaultModalOpen, setIsVaultModalOpen] = useState(false);
   const [isAiCopilotOpen, setIsAiCopilotOpen] = useState(false);
   const [isChatDockOpen, setIsChatDockOpen] = useState(false);
   const [chatDockWidth, setChatDockWidth] = useState(() =>
@@ -1232,8 +1236,12 @@ f(x) = \\int_{-\\infty}^{\\infty} \\hat{f}(\\xi)\\,e^{2 \\pi i \\xi x}\\,d\\xi
 
       {/* Top Navigation Bar */}
       {!isZenMode && (
-        <header className={`relative z-50 flex items-center justify-between px-4 py-2 ${currentTheme.headerBg} backdrop-blur-md shrink-0 transition-colors duration-500`}>
-          <div className="flex items-center gap-3">
+        <header className={`relative z-50 ${currentTheme.headerBg} backdrop-blur-md shrink-0 transition-colors duration-500`}>
+          <HorizontalScroller
+            ariaLabel="Selene top bar"
+            className="justify-between gap-4 px-4 py-2"
+          >
+          <div className="flex shrink-0 items-center gap-3">
             <button
               onClick={() => handleOpenLore("myth")}
               className="flex items-center justify-center p-0.5 rounded-lg hover:bg-slate-800/80 transition-all cursor-pointer group"
@@ -1309,7 +1317,7 @@ f(x) = \\int_{-\\infty}^{\\infty} \\hat{f}(\\xi)\\,e^{2 \\pi i \\xi x}\\,d\\xi
           </div>
 
           {/* Right Header Actions */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-2.5">
             {/* 🪐 Orbit Link (P2P Collaboration) */}
             <button
               onClick={() => setIsOrbitModalOpen(true)}
@@ -1402,6 +1410,16 @@ f(x) = \\int_{-\\infty}^{\\infty} \\hat{f}(\\xi)\\,e^{2 \\pi i \\xi x}\\,d\\xi
             >
               <Music className="w-3.5 h-3.5 text-amber-400" />
               <span className="hidden sm:inline">Lyre</span>
+            </button>
+
+            {/* 🔐 Unified API Key Vault (BYOK key management) */}
+            <button
+              onClick={() => setIsVaultModalOpen(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 hover:text-white border border-indigo-500/30 text-xs font-medium transition-all cursor-pointer shadow-sm"
+              title="🔐 API Key Vault — Store, reveal and test your own provider keys (BYOK)"
+            >
+              <KeyRound className="w-3.5 h-3.5 text-indigo-400" />
+              <span className="hidden sm:inline">Key Vault</span>
             </button>
 
             {/* Lunar Ambiance & Lore Toggle */}
@@ -1544,6 +1562,7 @@ f(x) = \\int_{-\\infty}^{\\infty} \\hat{f}(\\xi)\\,e^{2 \\pi i \\xi x}\\,d\\xi
               <span>{isSavingDb ? "Syncing..." : "Synced"}</span>
             </div>
           </div>
+          </HorizontalScroller>
         </header>
       )}
 
@@ -1845,6 +1864,16 @@ f(x) = \\int_{-\\infty}^{\\infty} \\hat{f}(\\xi)\\,e^{2 \\pi i \\xi x}\\,d\\xi
         onClose={() => setIsLicenseModalOpen(false)}
         status={licenseStatus}
         onLicenseUpdated={(newStatus) => setLicenseStatus(newStatus)}
+      />
+
+      {/* 🔐 Unified API Key Vault — BYOK key management */}
+      <SeleneVaultModal
+        isOpen={isVaultModalOpen}
+        onClose={() => setIsVaultModalOpen(false)}
+        onOpenLicense={() => {
+          setIsVaultModalOpen(false);
+          setIsLicenseModalOpen(true);
+        }}
       />
 
       {/* Tamper-Proof 60-Day Time-Lock Barrier */}

@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:selene_mobile/data/repositories/document_repository.dart';
 import 'package:selene_mobile/data/services/license_service.dart';
+import 'package:selene_mobile/data/services/key_vault_service.dart';
+import 'package:selene_mobile/data/services/update_service.dart';
 import 'package:selene_mobile/data/services/sample_service.dart';
 import 'package:selene_mobile/ui/core/theme.dart';
 import 'package:selene_mobile/ui/features/canvas/celestial_background.dart';
@@ -18,6 +20,8 @@ import 'package:selene_mobile/ui/features/export/hermes_courier_sheet.dart';
 import 'package:selene_mobile/ui/features/mesh/mnemosyne_mesh_sheet.dart';
 import 'package:selene_mobile/ui/features/oracle/athena_neural_copilot_sheet.dart';
 import 'package:selene_mobile/ui/features/updates/hermes_update_sheet.dart';
+import 'package:selene_mobile/ui/features/oracle/byok_chat_sheet.dart';
+import 'package:selene_mobile/ui/features/vault/key_vault_sheet.dart';
 import 'package:selene_mobile/ui/features/editor/widgets/keyboard_accessory_bar.dart';
 import 'package:selene_mobile/ui/features/editor/widgets/markdown_canvas.dart';
 
@@ -40,6 +44,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
 
   Timer? _autoSaveDebounceTimer;
   Timer? _periodicAutoSaveTimer;
+  Timer? _updateProbeTimer;
 
   @override
   void initState() {
@@ -53,6 +58,28 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         _flushActiveDocument();
       }
     });
+
+    // Background update probe (mirrors the desktop startup check).
+    _updateProbeTimer = Timer(const Duration(seconds: 6), _probeForUpdate);
+  }
+
+  /// Quietly asks GitHub for a newer signed APK and offers an in-place upgrade.
+  Future<void> _probeForUpdate() async {
+    final info = await UpdateService.checkForUpdate();
+    if (!mounted || !info.isUpdateAvailable) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.clearSnackBars();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text('Selene ${info.latestVersion} is available.'),
+        duration: const Duration(seconds: 12),
+        behavior: SnackBarBehavior.floating,
+        action: SnackBarAction(
+          label: 'Update',
+          onPressed: () => HermesUpdateSheet.show(context),
+        ),
+      ),
+    );
   }
 
   @override
@@ -60,6 +87,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     WidgetsBinding.instance.removeObserver(this);
     _autoSaveDebounceTimer?.cancel();
     _periodicAutoSaveTimer?.cancel();
+    _updateProbeTimer?.cancel();
     _textController.removeListener(_onTextChanged);
     _textController.dispose();
     super.dispose();
@@ -266,6 +294,43 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     );
   }
 
+  void _showKeyVaultSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => const KeyVaultSheet(),
+    );
+  }
+
+  void _showByokChatSheet() {
+    final repo = context.read<DocumentRepository>();
+    final doc = repo.activeDocument;
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => ByokChatSheet(
+        activeContext: doc?.content ?? '',
+        onInsertResult: (text) => _insertAiText(text),
+      ),
+    );
+  }
+
+  void _insertAiText(String text) {
+    final repo = context.read<DocumentRepository>();
+    final doc = repo.activeDocument;
+    if (doc == null) return;
+    final merged = '${doc.content}\n\n$text';
+    unawaited(repo.updateActiveDocumentContent(merged));
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Oracle response inserted into the canvas.'),
+        duration: Duration(milliseconds: 1200),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
   Future<void> _shareCloudGist() async {
     final repo = context.read<DocumentRepository>();
     final doc = repo.activeDocument;
@@ -399,6 +464,11 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         actions: [
           const LunarDiademWidget(),
           IconButton(
+            icon: const Icon(Icons.vpn_key, size: 20, color: SeleneTheme.purpleMystic),
+            tooltip: 'API Key Vault',
+            onPressed: _showKeyVaultSheet,
+          ),
+          IconButton(
             icon: const Icon(Icons.lightbulb_outline, size: 20, color: SeleneTheme.goldAccent),
             tooltip: "Athena's Wisdom",
             onPressed: _showWisdomSheet,
@@ -412,6 +482,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
             ),
             onSelected: (val) {
               if (val == 'license') _showLicenseSheet();
+              if (val == 'vault') _showKeyVaultSheet();
+              if (val == 'byok') _showByokChatSheet();
               if (val == 'orbit') _showOrbitLinkSheet();
               if (val == 'hermes') _showHermesCourierSheet();
               if (val == 'athena') _showAthenaCopilotSheet();
@@ -440,6 +512,30 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                           : 'License: ${licenseStatus.type.name.toUpperCase()}',
                       style: const TextStyle(fontSize: 13, color: SeleneTheme.textPrimary),
                     ),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'vault',
+                child: Row(
+                  children: [
+                    const Icon(Icons.vpn_key, size: 16, color: SeleneTheme.purpleMystic),
+                    const SizedBox(width: 10),
+                    Text(
+                      'Key Vault (${context.read<KeyVaultService>().configuredCount} keys)',
+                      style: const TextStyle(fontSize: 13, color: SeleneTheme.textPrimary),
+                    ),
+                  ],
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'byok',
+                child: Row(
+                  children: [
+                    Icon(Icons.auto_awesome, size: 16, color: SeleneTheme.lunarCyan),
+                    SizedBox(width: 10),
+                    Text('BYOK Oracle Chat',
+                        style: TextStyle(fontSize: 13, color: SeleneTheme.textPrimary)),
                   ],
                 ),
               ),
@@ -1277,7 +1373,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                     const SizedBox(width: 8),
                     const Expanded(
                       child: Text(
-                        'Selene v0.6.3 • Titan Edition',
+                        'Selene v0.6.4 • Titan Edition',
                         style: TextStyle(color: SeleneTheme.textMuted, fontSize: 11),
                       ),
                     ),

@@ -1,5 +1,19 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::sync::Mutex;
+use std::time::Duration;
+use tauri::{Manager, RunEvent};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_shell::process::{CommandChild, CommandEvent};
+use tauri_plugin_shell::ShellExt;
+use tauri_plugin_updater::UpdaterExt;
+
+/// Loopback port the bundled Next.js engine is served on.
+const ENGINE_PORT: u16 = 4820;
+
+/// Keeps the spawned engine child process alive for the app lifetime so it can
+/// be terminated deterministically when the window closes.
+struct EngineHandle(Mutex<Option<CommandChild>>);
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct DesktopInfo {
@@ -7,6 +21,15 @@ pub struct DesktopInfo {
     pub version: String,
     pub os: String,
     pub is_desktop: bool,
+    pub engine_url: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct UpdateInfo {
+    pub version: String,
+    pub current_version: String,
+    pub notes: Option<String>,
+    pub date: Option<String>,
 }
 
 #[tauri::command]
@@ -16,6 +39,7 @@ fn get_desktop_info() -> DesktopInfo {
         version: env!("CARGO_PKG_VERSION").into(),
         os: std::env::consts::OS.into(),
         is_desktop: true,
+        engine_url: format!("http://127.0.0.1:{}", ENGINE_PORT),
     }
 }
 
@@ -29,6 +53,141 @@ fn write_document_file(path: String, content: String) -> Result<(), String> {
     fs::write(&path, content).map_err(|e| format!("Failed to write file '{}': {}", path, e))
 }
 
+/// Returns the loopback URL of the locally served engine.
+#[tauri::command]
+fn get_engine_url() -> String {
+    format!("http://127.0.0.1:{}", ENGINE_PORT)
+}
+
+/// Asks the signed release manifest (`latest.json`) whether a newer build exists.
+#[tauri::command]
+async fn check_for_update(app: tauri::AppHandle) -> Result<Option<UpdateInfo>, String> {
+    let updater = app.updater().map_err(|e| e.to_string())?;
+    let found = updater.check().await.map_err(|e| e.to_string())?;
+    Ok(found.map(|update| UpdateInfo {
+        version: update.version.clone(),
+        current_version: update.current_version.clone(),
+        notes: update.body.clone(),
+        date: update.date.map(|value| value.to_string()),
+    }))
+}
+
+/// Downloads, verifies and installs the pending update, then relaunches Selene.
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
+    let updater = app.updater().map_err(|e| e.to_string())?;
+    let update = updater
+        .check()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "SELENE_UP_TO_DATE".to_string())?;
+
+    update
+        .download_and_install(|_chunk, _total| {}, || {})
+        .await
+        .map_err(|e| e.to_string())?;
+
+    app.request_restart();
+    Ok(())
+}
+
+/// Starts the bundled Node engine that serves the full Selene application from
+/// this machine, so licensing, the encrypted key vault, git and AI diagnostics
+/// all read and write local state instead of an ephemeral cloud container.
+fn spawn_engine(app: &tauri::AppHandle) -> Result<CommandChild, String> {
+    let resource_dir = app.path().resource_dir().map_err(|e| e.to_string())?;
+    let engine_dir = resource_dir.join("engine");
+    let server_js = engine_dir.join("server.js");
+    if !server_js.exists() {
+        return Err(format!(
+            "Bundled engine was not found at {}",
+            server_js.display()
+        ));
+    }
+
+    let data_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("data");
+    fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
+
+    let (mut events, child) = app
+        .shell()
+        .sidecar("selene-engine")
+        .map_err(|e| e.to_string())?
+        .args([server_js.to_string_lossy().to_string()])
+        .current_dir(&engine_dir)
+        .env("PORT", ENGINE_PORT.to_string())
+        .env("HOSTNAME", "127.0.0.1")
+        .env("NODE_ENV", "production")
+        .env("NEXT_TELEMETRY_DISABLED", "1")
+        .env("SELENE_DATA_DIR", data_dir.to_string_lossy().to_string())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+
+    // Drain the pipes so a chatty engine can never block on a full buffer.
+    tauri::async_runtime::spawn(async move {
+        while let Some(event) = events.recv().await {
+            match event {
+                CommandEvent::Stdout(line) | CommandEvent::Stderr(line) => {
+                    println!("[selene-engine] {}", String::from_utf8_lossy(&line).trim_end());
+                }
+                CommandEvent::Terminated(payload) => {
+                    println!("[selene-engine] terminated: {:?}", payload);
+                }
+                _ => {}
+            }
+        }
+    });
+
+    Ok(child)
+}
+
+/// Background update probe: a single dialog offering an in-place install.
+fn spawn_update_probe(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(12));
+        let handle = app.clone();
+        tauri::async_runtime::block_on(async move {
+            let Ok(updater) = handle.updater() else {
+                return;
+            };
+            let Ok(Some(update)) = updater.check().await else {
+                return;
+            };
+
+            let version = update.version.clone();
+            let notes = update.body.clone().unwrap_or_default();
+            let summary = if notes.trim().is_empty() {
+                format!("Selene {} is available. Install it now?", version)
+            } else {
+                let trimmed: String = notes.chars().take(600).collect();
+                format!("Selene {} is available.\n\n{}", version, trimmed)
+            };
+
+            let confirmed = handle
+                .dialog()
+                .message(summary)
+                .title("Selene update available")
+                .kind(MessageDialogKind::Info)
+                .buttons(MessageDialogButtons::OkCancelCustom(
+                    "Install now".to_string(),
+                    "Later".to_string(),
+                ))
+                .blocking_show();
+
+            if confirmed {
+                if let Err(err) = update.download_and_install(|_, _| {}, || {}).await {
+                    println!("[selene-updater] install failed: {err}");
+                } else {
+                    handle.request_restart();
+                }
+            }
+        });
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -36,11 +195,40 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             get_desktop_info,
+            get_engine_url,
             read_document_file,
-            write_document_file
+            write_document_file,
+            check_for_update,
+            install_update
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Selene desktop application");
+        .setup(|app| {
+            match spawn_engine(app.handle()) {
+                Ok(child) => {
+                    app.manage(EngineHandle(Mutex::new(Some(child))));
+                    println!("[selene-engine] started on port {}", ENGINE_PORT);
+                }
+                Err(err) => {
+                    println!("[selene-engine] falling back to hosted engine: {err}");
+                }
+            }
+            spawn_update_probe(app.handle().clone());
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building Selene desktop application")
+        .run(|app_handle, event| {
+            if let RunEvent::Exit = event {
+                if let Some(state) = app_handle.try_state::<EngineHandle>() {
+                    if let Ok(mut guard) = state.0.lock() {
+                        if let Some(child) = guard.take() {
+                            let _ = child.kill();
+                        }
+                    }
+                }
+            }
+        });
 }

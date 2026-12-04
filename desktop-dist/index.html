@@ -173,7 +173,7 @@
     </svg>
 
     <div class="badge">Σ Ε Λ Η Ν Η • TITANESS OF THE MOON</div>
-    <h1>Selene <span>v0.6.3</span></h1>
+    <h1>Selene <span>v0.6.4</span></h1>
     <p class="tagline">The Hypermodern Technical Document & Code Canvas</p>
 
     <div class="quote">
@@ -197,50 +197,67 @@
   </div>
 
   <script>
+    // The desktop shell now starts a bundled Next.js engine on loopback so that
+    // licensing, the encrypted key vault, git and AI diagnostics persist on this
+    // machine. We only fall back to the hosted engine if the local one fails.
+    const LOCAL_ENGINE_URL = "http://127.0.0.1:4820";
     const CLOUD_RUN_URL = "https://selene-h5zdysrkqa-uc.a.run.app";
-    const TARGET_URL = localStorage.getItem("selene_server_url") || CLOUD_RUN_URL;
+    const override = localStorage.getItem("selene_server_url");
+    const TARGETS = [override, LOCAL_ENGINE_URL, CLOUD_RUN_URL].filter(Boolean);
+
+    let targetIndex = 0;
     let attempts = 0;
-    const maxQuietAttempts = 4;
+    const maxQuietAttempts = 30;
+
+    async function probe(url) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 1500);
+      try {
+        const res = await fetch(url + "/api/health", {
+          method: "GET",
+          cache: "no-store",
+          signal: controller.signal,
+          headers: { "Accept": "application/json" }
+        });
+        return res.ok || res.status === 200 || res.status === 304;
+      } catch {
+        return false;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
 
     async function checkConnection() {
       attempts++;
       const statusEl = document.getElementById("status");
       const hintEl = document.getElementById("manualHint");
       const retryBtn = document.getElementById("retryBtn");
+      const target = TARGETS[targetIndex];
 
-      statusEl.textContent = "Loading Selene engine and initializing canvas...";
+      statusEl.textContent = target === LOCAL_ENGINE_URL
+        ? "Starting the local Selene engine (your keys stay on this device)..."
+        : "Loading Selene engine and initializing canvas...";
 
-      try {
-        // Ping health / status endpoint
-        const res = await fetch(TARGET_URL + "/api/health", {
-          method: "GET",
-          cache: "no-store",
-          headers: { "Accept": "application/json" }
-        });
-        if (res.ok || res.status === 200 || res.status === 304) {
-          statusEl.textContent = "Engine ready! Illuminating Selene Canvas...";
-          window.location.replace(TARGET_URL);
-          return;
-        }
-      } catch (err) {
-        // Fallback root ping
-        try {
-          await fetch(TARGET_URL, { mode: "no-cors", cache: "no-store" });
-          statusEl.textContent = "Engine ready! Illuminating Selene Canvas...";
-          window.location.replace(TARGET_URL);
-          return;
-        } catch (e) {
-          // Engine not yet responding
-        }
+      if (await probe(target)) {
+        statusEl.textContent = "Engine ready! Illuminating Selene Canvas...";
+        window.location.replace(target);
+        return;
       }
 
       if (attempts >= maxQuietAttempts) {
-        statusEl.textContent = "Unable to connect to the engine. Please check your network connection and retry.";
-        hintEl.style.display = "block";
-        retryBtn.style.display = "inline-block";
+        attempts = 0;
+        if (targetIndex < TARGETS.length - 1) {
+          targetIndex++;
+          statusEl.textContent = "Local engine unavailable — connecting to the hosted canvas...";
+        } else {
+          statusEl.textContent = "Unable to connect to the engine. Please check your network connection and retry.";
+          hintEl.style.display = "block";
+          retryBtn.style.display = "inline-block";
+          return;
+        }
       }
 
-      setTimeout(checkConnection, 1500);
+      setTimeout(checkConnection, 2000);
     }
 
     // Auto-commence probing immediately

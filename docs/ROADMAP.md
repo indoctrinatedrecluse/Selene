@@ -4,46 +4,55 @@ Notes only. Nothing in this file is implemented until the work items are checked
 
 ---
 
-## v0.6.4 — Auto-updater repair & BYOK key verification (planned)
+## v0.6.4 — Auto-updater repair & BYOK key verification — ✅ SHIPPED 2026-12-04
 
-### 1. Desktop auto-updater does not work
+Both planned workstreams are complete; see `CHANGELOG.md` → `[0.6.4]` for the full record.
+An unplanned third workstream was added during delivery: the packaged desktop app was
+actually running the *hosted* Cloud Run UI, so licence and key state never persisted locally.
 
-**Symptom:** the app never surfaces an available update, and "check for updates" (if present) does not lead to an install.
+### 1. Desktop auto-updater does not work — ✅ fixed
 
-**Current state — verified 2026-12-04 by inspection, nothing changed:**
+**Symptom:** the app never surfaced an available update, and "check for updates" never led to an install.
 
-| Area | Finding |
-| --- | --- |
-| `src-tauri/tauri.conf.json` | No `plugins.updater` block at all (no endpoints, no `pubkey`); `bundle.createUpdaterArtifacts` is absent |
-| `src-tauri/Cargo.toml` | No `tauri-plugin-updater` dependency |
-| `src-tauri/src/*.rs` | Plugin never registered on the builder |
-| `src-tauri/capabilities/*.json` | No `updater:*` permission granted |
-| `package.json` | No `@tauri-apps/plugin-updater` |
-| `.github/workflows/release.yml` | No `TAURI_SIGNING_PRIVATE_KEY` / `_PASSWORD`, no `latest.json` generation or upload — the v0.6.3 release therefore ships installers only (msi, setup.exe, dmg, app.tar.gz, AppImage, deb, rpm, apk) with no update manifest |
-| `mobile/lib/data/services/update_service.dart` | Separate Android update path (asset download) — unaffected by the above |
+**Root cause (verified 2026-12-04):** total absence of the updater, not misconfiguration.
 
-**Work items:**
+| Area | Finding (pre-0.6.4) | Resolution |
+| --- | --- | --- |
+| `src-tauri/tauri.conf.json` | No `plugins.updater` block (no endpoints, no `pubkey`); no `createUpdaterArtifacts` | `plugins.updater.endpoints` + `pubkey`, `bundle.createUpdaterArtifacts: true` |
+| `src-tauri/Cargo.toml` | No `tauri-plugin-updater` dependency | `tauri-plugin-updater = "2"`, `tauri-plugin-process = "2"` |
+| `src-tauri/src/lib.rs` | Plugin never registered on the builder | Registered; `check_for_update` / `install_update` commands + startup probe dialog |
+| `src-tauri/capabilities/default.json` | No `updater:*` permission | `updater:default`, `process:default`, loopback remote URLs |
+| `.github/workflows/release.yml` | No signing secrets, no `latest.json` | `TAURI_SIGNING_PRIVATE_KEY(_PASSWORD)` secrets set; `tauri-action` publishes signed artifacts + per-platform `latest.json` |
+| `mobile/lib/data/services/update_service.dart` | Separate Android update path (asset download) | Fixed version constant + startup probe → *Update* snackbar; unaffected by the Tauri work |
 
-- [ ] Add `tauri-plugin-updater` (crate + `@tauri-apps/plugin-updater` + builder registration + `updater:default` capability)
-- [ ] Generate a minisign keypair; commit the public key to `plugins.updater.pubkey`; store the private key as `TAURI_SIGNING_PRIVATE_KEY` (+ `_PASSWORD`) repo secrets
-- [ ] Enable `bundle.createUpdaterArtifacts: true` and set endpoints to a stable manifest URL (e.g. `https://github.com/indoctrinatedrecluse/Selene/releases/latest/download/latest.json`)
-- [ ] CI: build with signing env and publish a per-platform `latest.json` (`{{target}}`, `{{arch}}`); verify an actual `0.6.3 → 0.6.4` update on Windows first
-- [ ] Add an in-app "Check for updates" surface that reports failures using the v0.6.3 diagnostic-card style (title + hint + console/log link), and keep it silent when already current
-- [ ] Decide whether the Cloud Run web deployment should advertise desktop updates at all (it cannot apply them)
+- [x] Add `tauri-plugin-updater` (crate + builder registration + `updater:default` capability)
+- [x] Generate a minisign keypair; commit the public key to `plugins.updater.pubkey`; store the private key as `TAURI_SIGNING_PRIVATE_KEY` (+ `_PASSWORD`) repo secrets
+- [x] Enable `bundle.createUpdaterArtifacts: true` with endpoints at `https://github.com/indoctrinatedrecluse/Selene/releases/latest/download/latest.json`
+- [x] CI: build with signing env and publish a per-platform `latest.json`
+- [x] In-app surface: native *Install now / Later* dialog 12 s after launch plus an "Install now" card in the Updates modal (calls `install_update`, reports classified failures, silent when current)
+- [x] Hosted web build deliberately does **not** attempt installs — the desktop card only renders when the Tauri bridge is present
+- [ ] Round-trip confirmation of `0.6.3 → 0.6.4` (and `0.6.4 → 0.6.5`) on Windows — first real proof point for the next release, needs the published manifest
 
-### 2. Verify DeepSeek + Gemini (Google AI Studio) keys against the v0.6.3 features
+### 2. Verify DeepSeek + Gemini (Google AI Studio) keys against the v0.6.3 features — ✅ verified, two defects fixed
 
-**Context:** v0.6.3 introduced live model discovery, Test Connection, balance reads, Reveal/Hide, token + cost telemetry and per-provider error classification — none of it has been exercised with real DeepSeek or Gemini keys yet.
+Exercised with real keys from the operator's machine (keys never written to the repo, docs or CI):
 
-**Work items:**
+- [x] Save a DeepSeek key and a Gemini (AI Studio) key; masked chip (`sk-c••••••••••••d95b`, `AQ.A••••••••••••pdZA`), AES-256-GCM ciphertext at rest, Reveal → copy → Hide
+- [x] **Test Connection**: DeepSeek 435 ms with `deepseek-flash`/`deepseek-v4-pro` and `$2.66 USD` balance from `/user/balance`; Gemini 313 ms with 50 live models and the "not exposed" balance note
+- [x] `· live` model groups in the selector and `provider:model` round-trip through `/api/ai/chat` (DeepSeek streamed `Selene` with `usage: 1021 in / 2 out · ~$0.000278`)
+- [x] Usage chips with real token counts and `~$` estimates; price table extended for `deepseek-flash` and `deepseek-v4-pro`
+- [x] Failure matrix: Gemini prepay exhaustion (`402 RESOURCE_EXHAUSTED`, "prepayment credits are depleted") → `insufficient-credits` with an `ai.studio/projects` hint instead of `invalid-key`; 401/403 → `invalid-key`; 429 + `retry-after` → `rate-limit`/`quota-exhausted`; dead endpoint → `network`
+- [x] Patched findings: prepay wording in the credits matcher, `resolveModelSupport()` with `MODEL_ALIASES` (a working `deepseek-chat` is no longer reported "not in list"), and `/api/ai/chat` now accepts explicit `provider` + `model` (previously a `deepseek` request silently answered as `gemini`)
+- [x] Key-safety invariants intact: hosted backends still refuse `/api/vault/reveal` **and** `/api/vault/keys` writes (403)
+- [ ] Gemini end-to-end chat completion still needs a key whose AI Studio project has prepaid credits — the verified key validates, lists models and classifies cleanly, but cannot generate until it is topped up
 
-- [ ] Save a DeepSeek key and a Gemini (AI Studio) key via **License & Vault → AI Security Vault**; confirm the masked chip, ciphertext at rest, and Reveal → copy → Hide
-- [ ] **Test Connection** on each: latency, live model list, saved-model check, DeepSeek `/user/balance`, Gemini "not exposed" note
-- [ ] Confirm `· live` model groups appear in the chat model selector and that a live model selection round-trips (`provider:model`) through `/api/ai/chat`
-- [ ] Chat round-trips: streaming, abort, usage chips with real token counts + `~$` estimates; check the price table for any model that renders `estimated`
-- [ ] Failure matrix per vendor: Gemini 400 "API key not valid" → `invalid-key`; DeepSeek `402`/"Insufficient Balance" → `insufficient-credits`; `429` + `retry-after` → rate-limit with reset hint; dead endpoint → `network`
-- [ ] Record any pricing gaps / misclassifications found and patch `src/lib/ai/provider-diagnostics.ts` and the usage price table
-- [ ] Keep the v0.6.3 key-safety invariants intact: hosted backends must keep refusing `/api/vault/reveal` **and** `/api/vault/keys` writes (both return 403 in production)
+### 3. Unplanned but shipped in v0.6.4
+
+- [x] Packaged desktop app now runs the bundled engine on `127.0.0.1:4820` instead of redirecting to the hosted build, so licence activation, encrypted keys, git and diagnostics persist locally
+- [x] `%APPDATA%\Selene` as the primary state directory (survives uninstall/reinstall/update) with one-time migration
+- [x] Wheel-scrollable top bar so no action button is ever clipped
+- [x] Unified Key Vault modal (desktop) and Key Vault sheet (Android)
+- [x] Android BYOK chat with direct provider streaming, usage chips and the desktop error vocabulary
 
 ---
 
@@ -51,3 +60,6 @@ Notes only. Nothing in this file is implemented until the work items are checked
 
 - Antigravity quota resets 2026-12-08 — re-check the quota chip and the "quota banner → error card" interception after reset
 - Consider surfacing BYOK credit balance in the chat meta strip (currently shown in the vault card after Test)
+- Android in-app APK install (FileProvider + `REQUEST_INSTALL_PACKAGES`) so updates do not bounce through the browser
+- Unify the licence modal's vault tab onto the shared `VaultPanel` so there is exactly one key-management implementation
+- Desktop: consider caching the engine in `%APPDATA%` on first run so `Program Files` stays read-only even if Next starts writing its image cache

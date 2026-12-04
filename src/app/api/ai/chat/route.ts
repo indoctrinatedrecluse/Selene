@@ -177,10 +177,16 @@ export async function POST(req: NextRequest) {
   const autonomous = isAutonomousMode(mode);
 
   // The selector may send `provider:model`; split it so a specific live model is
-  // routed to the provider that actually offers it.
-  const selection = parseModelSelection(body.modelOverride);
-  const preferredProvider = (selection.provider ?? body.preferredProvider) as AIProvider | undefined;
-  const modelOverride = selection.model ?? body.modelOverride;
+  // routed to the provider that actually offers it. Clients that send explicit
+  // `provider`/`model` fields (mobile BYOK) are honoured the same way.
+  const selection = parseModelSelection(
+    body.modelOverride ||
+      (body.provider && body.model ? `${body.provider}:${body.model}` : body.model || undefined)
+  );
+  const preferredProvider = (selection.provider ??
+    body.preferredProvider ??
+    body.provider) as AIProvider | undefined;
+  const modelOverride = selection.model ?? body.modelOverride ?? body.model;
 
   const oracle = await resolveOracleModel({
     preferredProvider,

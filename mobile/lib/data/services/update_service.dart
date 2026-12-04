@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
+import '../selene_version.dart';
 
 class UpdateInfo {
   final String currentVersion;
@@ -57,7 +58,7 @@ class UpdateInfo {
 }
 
 class UpdateService {
-  static const String currentAppVersion = '0.6.3';
+  static const String currentAppVersion = seleneAppVersion;
   static const String githubRepo = 'indoctrinatedrecluse/Selene';
   static const String latestReleaseApi =
       'https://api.github.com/repos/$githubRepo/releases/latest';

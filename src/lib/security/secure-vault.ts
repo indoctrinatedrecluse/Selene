@@ -5,6 +5,7 @@ import crypto from "crypto";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { getHardwareFingerprint } from "./hwid";
+import { resolveSeleneDataDir } from "@/lib/storage/selene-paths";
 
 const execFileAsync = promisify(execFile);
 
@@ -132,46 +133,12 @@ const inMemoryVaultStore: Record<string, string> = {};
 
 /**
  * Returns a guaranteed writable directory for Selene Vault storage across environments.
+ * Prefers the Roaming AppData location on Windows so keys survive uninstall/update.
  */
 function getSafeVaultDir(): string {
   if (resolvedVaultDir) return resolvedVaultDir;
-
-  const candidates: string[] = [
-    process.env.SELENE_DATA_DIR || "",
-    path.join(os.homedir(), ".selene"),
-    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "Selene") : "",
-    "/home/nextjs/.selene",
-    "/tmp/data/.selene",
-    path.join(os.tmpdir(), ".selene"),
-    path.join(process.cwd(), ".selene"),
-  ].filter(Boolean);
-
-  for (const candidate of candidates) {
-    try {
-      if (!fs.existsSync(candidate)) {
-        fs.mkdirSync(candidate, { recursive: true });
-      }
-      const testFile = path.join(candidate, `.write_probe_v_${process.pid}_${Date.now()}`);
-      fs.writeFileSync(testFile, "probe", "utf-8");
-      fs.unlinkSync(testFile);
-      resolvedVaultDir = candidate;
-      return candidate;
-    } catch {
-      // Try next candidate
-    }
-  }
-
-  try {
-    const tmpFallback = path.join(os.tmpdir(), "selene_vault");
-    if (!fs.existsSync(tmpFallback)) {
-      fs.mkdirSync(tmpFallback, { recursive: true });
-    }
-    resolvedVaultDir = tmpFallback;
-    return tmpFallback;
-  } catch {
-    resolvedVaultDir = os.tmpdir();
-    return resolvedVaultDir;
-  }
+  resolvedVaultDir = resolveSeleneDataDir();
+  return resolvedVaultDir;
 }
 
 /**
