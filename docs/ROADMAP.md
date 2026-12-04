@@ -4,11 +4,18 @@ Notes only. Nothing in this file is implemented until the work items are checked
 
 ---
 
-## v0.7.0 — Release signing & installer hygiene — ⏳ PENDING
+## v0.7.0 — Signing, installer hygiene & fresh-machine portability — ⏳ PENDING
 
-Deferred out of the `0.6.x` line on purpose: this is an **identity/toolchain** problem, not a code
-defect, so it must not hold a hotfix hostage. `0.6.6` installs and upgrades correctly without it; the
-only cost is a first-run security prompt. Target: **v0.7.0 (major), not a `0.6.x` patch.**
+Scope: making a shipped build safe and predictable on a machine that is not the operator's — code
+signing, installer behaviour, and what the bundled local engine assumes about the host.
+
+Items 1–3 are **identity/toolchain** work, deferred deliberately so they cannot hold a hotfix hostage:
+`0.6.6` installs and upgrades correctly without them, and the only cost is a first-run security
+prompt. Items 4–8 came out of the 2026-12-04 architecture review of the bundled engine (how the
+desktop sidecar behaves on a PC that has never seen Node, a build toolchain or a VC++ redistributable).
+
+Target: **v0.7.0 (major), not a `0.6.x` patch** — with item 4 flagged as fix-before-release, because it
+is a data-loss path rather than a papercut.
 
 ### 1. Windows binaries and installers are unsigned — ⏳ pending
 
@@ -60,8 +67,100 @@ point at `C:\Software\Selene`; only the NSIS uninstaller is functional.
       laying down files, so the migration leaves exactly one uninstall entry
 - [ ] Cover it with a scripted `0.6.4`-MSI → `v0.7.0` round trip asserting a single `Apps & Features` row
 
+### 4. The documents database is written inside the install tree — ⏳ pending (fix before release)
+
+Found by code inspection 2026-12-04 while reviewing how the bundled engine behaves on a fresh PC. Not
+yet reproduced end-to-end: no `selene.db` exists on the operator machine, because the file is created
+lazily on the first `/api/documents` call, so nothing has been lost **yet**.
+
+`src/db/index.ts` builds the libsql URL as `file:${process.cwd()}/data/selene.db` whenever
+`DATABASE_URL` is unset. For the desktop sidecar `process.cwd()` is `<install>\engine` — set twice over,
+by `current_dir()` in `spawn_engine` (`src-tauri/src/lib.rs`) and again by Next's own standalone entry
+(`server.js:6`, `process.chdir(__dirname)`), so the documents/revisions/shared-docs store lands at
+`C:\Software\Selene\engine\data\selene.db`:
+
+- **Silent data loss on upgrade** — an in-place update runs the previous NSIS uninstaller, which clears
+  the install tree (observed 2026-12-04 when removing the stale 0.6.4 MSI pruned `C:\Software\Selene`
+  before the 0.6.6 reinstall). Documents save in one version and vanish in the next.
+- **Broken on read-only installs** — a per-machine install under `C:\Program Files\Selene` cannot create
+  that directory; the surrounding `try/catch` only `console.warn`s, so `/api/documents` and `/api/share`
+  fail at runtime. The current per-user install is writable (verified), which is exactly why nobody has
+  noticed.
+- **Inconsistent with everything else** — `SELENE_DATA_DIR` is already passed by the Rust shell and
+  already honoured, with a write probe and legacy migration, by `src/lib/storage/selene-paths.ts`
+  (licence, vault mirror, workspace cache). Those survive reinstalls and upgrades; the DB does not.
+- **Still latent** — `<install>\engine\data` does not exist on the operator machine: the store is created
+  lazily on the first authenticated `/api/documents` call, and `/api/documents` answers `401`
+  `INVALID_APP_ATTESTATION` to anything outside the app. Nothing has been lost yet, and the bug only
+  surfaces when a user first saves a document.
+
+- [ ] Resolve `selene.db` through `selene-paths.ts` / `SELENE_DATA_DIR` instead of `process.cwd()`
+- [ ] Migrate an existing `<install>\engine\data\selene.db` into the data dir on first boot, then remove
+      the original
+- [ ] Test: the resolved DB path is outside the install tree and survives a simulated reinstall
+- [ ] Reproduce the read-only failure (per-machine NSIS into `C:\Program Files`) before closing this item
+
+### 5. A first run on Windows can need internet for WebView2 — ⏳ pending
+
+`tauri.conf.json` sets no `bundle.windows.webviewInstallMode`, so Tauri's default bootstrapper downloads
+the Evergreen runtime when it is missing. Windows 11 ships WebView2; a clean Windows 10 image may not,
+and an offline install then has no window at all. Note this is a *shell* requirement only — the engine is
+a console sidecar and never touches WebView2.
+
+- [ ] Set `bundle.windows.webviewInstallMode` to `embedBootstrapper` (~2 MB, one online fetch) or
+      `offlineInstaller` (~130 MB, fully offline) and say which in the README
+- [ ] Confirm an offline install launches and reaches `/api/health` on a WebView2-free Win10 image
+
+### 6. The `@libsql` native module assumes `vcruntime140.dll` exists — ⏳ pending
+
+Verified 2026-12-04 against the installed payload. Exactly two native modules ship
+(`engine\node_modules\**\*.node`) and both were load-tested with the bundled runtime
+(`selene-engine.exe --version` → **v22.23.5**, so no Node install is involved):
+
+| Shipped binary | Dynamic VC++ runtime import | Load test on Windows 11 |
+| --- | --- | --- |
+| `selene-engine.exe` (Node 22, 87 MB) | **none** — imports only OS DLLs | runs; `--version` OK |
+| `@img\sharp-win32-x64\...\*.node` | **none** | `require('sharp')` → function |
+| `@libsql\win32-x64-msvc\index.node` | **`VCRUNTIME140.dll`** | loads; `file:` DB round-trip OK |
+
+So the nested `node_modules` tree needs no compiler, no `npm ci` and no VC++ redistributable *on this
+machine* — because a redistributable is installed here (`System32\vcruntime140.dll`,
+`msvcp140.dll`, plus the SysWOW64 pair). Windows has shipped the UCRT since Win10 but **not** the VC++
+runtime, so a pristine image with no redistributable installed would fail to load that one module, and
+with it `/api/documents*` and `/api/share*` (`/api/health` keeps reporting `ok`, because it touches no
+native code and gated routes 401 in middleware before the handler's imports resolve).
+
+- [ ] Ship the redistributable DLLs app-local beside the sidecar (the loader searches the loading
+      module's directory first) or link libsql statically
+- [ ] Assert it on a Windows Sandbox / clean Win10 image with no VC++ redistributable installed
+
+### 7. Release checklist: fresh-machine smoke test — ⏳ pending
+
+None of items 4–6 is exercised by the current pipeline, which proves the build compiles and the manifest
+composes but never runs the bundled engine on a machine that is not the operator's.
+
+- [ ] Windows Sandbox / clean VM: install → `selene-engine` binds `127.0.0.1:4820` → `/api/health` reports
+      `engine:"local-desktop"` → create a document → upgrade to the next build → **the document is still
+      there** (this single step would have caught item 4)
+- [ ] Run the same pass for the `.deb` (no Node, no webkit2gtk preinstalled) and the `.dmg`
+- [ ] Record the result in the release notes instead of a CI log line
+
+### 8. Document the desktop runtime matrix — ⏳ pending
+
+A user cannot currently tell what a fresh machine needs; the answer lives only in
+`tools/scripts/build-desktop-engine.mjs`.
+
+- [ ] README: what the desktop needs from the OS (WebView2, UCRT, VC++ unless item 6 is fixed) versus what
+      it never needs (Node, npm, a database server, a build toolchain)
+- [ ] State the footprint honestly — ~159 MB installed (87 MB embedded Node runtime + 72 MB engine
+      bundle), 38.8 MB installer (`Selene_0.6.6_x64-setup.exe`; the MSI builds to 59.5 MB) — and that the
+      engine version is welded to the app version
+- [ ] Explain the two deployment targets: Cloud Run (web, Android, `engine:"hosted"`) and the bundled
+      engine (desktop, `engine:"local-desktop"`), both produced from the same `next build`
+
 ---
 
+## v0.6.5 — Release-oracle repair — ✅ SHIPPED 2026-12-04
 
 Opened with two operator reports on a v0.6.4 install: the Updates modal answered
 `Update service responded with status 401`, and an **Install now** button appeared even
