@@ -440,15 +440,19 @@ try {
   if (fs.existsSync(mobileLicensePath)) {
     let content = fs.readFileSync(mobileLicensePath, 'utf8');
     const match = content.match(/'app_version':\s*'([^']+)'/);
-    const prev = match ? match[1] : 'unknown';
-    if (prev !== targetVersion) {
-      content = content.replace(/'app_version':\s*'[^']+'/, `'app_version': '${targetVersion}'`);
-      if (!isDryRun) {
-        fs.writeFileSync(mobileLicensePath, content, 'utf8');
-      }
-      recordResult('Mobile License', 'mobile/lib/data/services/license_service.dart', 'UPDATED', prev, targetVersion, 'License service app version telemetry');
+    if (!match && /selene_version\.dart/.test(content)) {
+      recordResult('Mobile License', 'mobile/lib/data/services/license_service.dart', 'IN_SYNC', targetVersion, targetVersion, 'Reads shared seleneAppVersion constant');
     } else {
-      recordResult('Mobile License', 'mobile/lib/data/services/license_service.dart', 'IN_SYNC', prev, prev, 'Matches target version');
+      const prev = match ? match[1] : 'unknown';
+      if (prev !== targetVersion) {
+        content = content.replace(/'app_version':\s*'[^']+'/, `'app_version': '${targetVersion}'`);
+        if (!isDryRun) {
+          fs.writeFileSync(mobileLicensePath, content, 'utf8');
+        }
+        recordResult('Mobile License', 'mobile/lib/data/services/license_service.dart', 'UPDATED', prev, targetVersion, 'License service app version telemetry');
+      } else {
+        recordResult('Mobile License', 'mobile/lib/data/services/license_service.dart', 'IN_SYNC', prev, prev, 'Matches target version');
+      }
     }
   } else {
     recordResult('Mobile License', 'mobile/lib/data/services/license_service.dart', 'SKIPPED', 'N/A', 'N/A', 'File not found');
@@ -462,21 +466,50 @@ try {
   if (fs.existsSync(mobileUpdatePath)) {
     let content = fs.readFileSync(mobileUpdatePath, 'utf8');
     const match = content.match(/currentAppVersion\s*=\s*'([^']+)'/);
-    const prev = match ? match[1] : 'unknown';
-    if (prev !== targetVersion) {
-      content = content.replace(/currentAppVersion\s*=\s*'[^']+'/, `currentAppVersion = '${targetVersion}'`);
-      if (!isDryRun) {
-        fs.writeFileSync(mobileUpdatePath, content, 'utf8');
-      }
-      recordResult('Mobile Updater', 'mobile/lib/data/services/update_service.dart', 'UPDATED', prev, targetVersion, 'Mobile update service version identifier');
+    if (!match && /selene_version\.dart/.test(content)) {
+      recordResult('Mobile Updater', 'mobile/lib/data/services/update_service.dart', 'IN_SYNC', targetVersion, targetVersion, 'Reads shared seleneAppVersion constant');
     } else {
-      recordResult('Mobile Updater', 'mobile/lib/data/services/update_service.dart', 'IN_SYNC', prev, prev, 'Matches target version');
+      const prev = match ? match[1] : 'unknown';
+      if (prev !== targetVersion) {
+        content = content.replace(/currentAppVersion\s*=\s*'[^']+'/, `currentAppVersion = '${targetVersion}'`);
+        if (!isDryRun) {
+          fs.writeFileSync(mobileUpdatePath, content, 'utf8');
+        }
+        recordResult('Mobile Updater', 'mobile/lib/data/services/update_service.dart', 'UPDATED', prev, targetVersion, 'Mobile update service version identifier');
+      } else {
+        recordResult('Mobile Updater', 'mobile/lib/data/services/update_service.dart', 'IN_SYNC', prev, prev, 'Matches target version');
+      }
     }
   } else {
     recordResult('Mobile Updater', 'mobile/lib/data/services/update_service.dart', 'SKIPPED', 'N/A', 'N/A', 'File not found');
   }
 } catch (err) {
   recordResult('Mobile Updater', 'mobile/lib/data/services/update_service.dart', 'FAILED', 'unknown', targetVersion, err.message);
+}
+
+// -----------------------------------------------------------------------------
+// 12b. mobile/lib/data/selene_version.dart (single source of truth for mobile)
+// -----------------------------------------------------------------------------
+try {
+  const mobileVersionPath = path.join(rootDir, 'mobile/lib/data/selene_version.dart');
+  if (fs.existsSync(mobileVersionPath)) {
+    let content = fs.readFileSync(mobileVersionPath, 'utf8');
+    const match = content.match(/const String seleneAppVersion = '([^']+)';/);
+    const prev = match ? match[1] : 'unknown';
+    if (prev !== targetVersion) {
+      content = content.replace(/const String seleneAppVersion = '[^']+';/, `const String seleneAppVersion = '${targetVersion}';`);
+      if (!isDryRun) {
+        fs.writeFileSync(mobileVersionPath, content, 'utf8');
+      }
+      recordResult('Mobile Version', 'mobile/lib/data/selene_version.dart', 'UPDATED', prev, targetVersion, 'Mobile shared version constant');
+    } else {
+      recordResult('Mobile Version', 'mobile/lib/data/selene_version.dart', 'IN_SYNC', prev, prev, 'Matches target version');
+    }
+  } else {
+    recordResult('Mobile Version', 'mobile/lib/data/selene_version.dart', 'SKIPPED', 'N/A', 'N/A', 'File not found');
+  }
+} catch (err) {
+  recordResult('Mobile Version', 'mobile/lib/data/selene_version.dart', 'FAILED', 'unknown', targetVersion, err.message);
 }
 
 // -----------------------------------------------------------------------------
