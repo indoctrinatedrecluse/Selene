@@ -99,7 +99,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.ref_name }}
+          tagName: ${{ github.event.inputs.version || github.ref_name }}
           releaseName: 'Selene ${{ github.ref_name }} — Titan Edition'
           releaseBody: |
             ## 🌙 Selene ${{ github.ref_name }} — Titan Edition
@@ -179,19 +179,33 @@ jobs:
 
       - name: Attach Android APK to GitHub Release
         id: attach-apk
-        # `gh` uses the REST API directly and `--clobber` makes the step
-        # idempotent, so it avoids the release-object lookup that made
-        # action-gh-release return 403 on some runs. tauri-action may still be
-        # creating the release, hence the retries.
+        # `gh` talks to the REST API directly, so it avoids the release-object
+        # update that made action-gh-release fail with
+        # "Resource not accessible by integration". Checking for an existing
+        # asset first keeps the step idempotent (and safe on immutable
+        # releases); tauri-action may still be creating the release, hence the
+        # retries.
         continue-on-error: true
         if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ github.event.inputs.version || github.ref_name }}"
+          APK=$(ls dist-mobile/selene-*-android.apk | head -n 1)
+          NAME=$(basename "$APK")
           for attempt in 1 2 3 4 5; do
-            if gh release upload "$TAG" dist-mobile/selene-*-android.apk --clobber; then
+            if gh release view "$TAG" --json assets -q '.assets[].name' | grep -qx "$NAME"; then
+              echo "::notice::$NAME is already attached to $TAG."
+              exit 0
+            fi
+            if OUT=$(gh release upload "$TAG" "$APK" 2>&1); then
+              echo "$OUT"
               echo "APK attached to $TAG (attempt $attempt)."
+              exit 0
+            fi
+            echo "$OUT"
+            if echo "$OUT" | grep -qi 'already_exists'; then
+              echo "::notice::$NAME is already attached to $TAG."
               exit 0
             fi
             echo "Attempt $attempt failed; retrying in 20s..."
@@ -202,9 +216,26 @@ jobs:
       - name: Fallback APK Upload
         # Only used when the `gh` upload above could not reach the release.
         if: steps.attach-apk.outcome == 'failure' && (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch')
+        continue-on-error: true
         uses: softprops/action-gh-release@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ github.event.inputs.version || github.ref_name }}
           files: dist-mobile/selene-*-android.apk
+
+      - name: Verify APK is attached to the Release
+        # The only step allowed to fail the job: fails solely when the APK is
+        # genuinely absent from the published release.
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event.inputs.version || github.ref_name }}"
+          NAME=$(basename "$(ls dist-mobile/selene-*-android.apk | head -n 1)")
+          if gh release view "$TAG" --json assets -q '.assets[].name' | grep -qx "$NAME"; then
+            echo "::notice::$NAME is attached to $TAG."
+          else
+            echo "::error::$NAME is missing from $TAG (it is still available as the selene-android-apk workflow artifact)."
+            exit 1
+          fi
