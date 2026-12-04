@@ -52,9 +52,10 @@ jobs:
           - platform: 'macos-latest'
             args: ''
           - platform: 'ubuntu-22.04'
-            # rpm is redundant next to the .deb and the AppImage bundler has to
-            # squash far fewer duplicated bytes without it.
-            args: '--bundles deb,appimage'
+            # The linuxdeploy AppImage step fails on this payload (bundled Node
+            # runtime + engine); tracked in docs/ROADMAP.md. Ship the .deb so the
+            # Linux job still publishes a working package.
+            args: '--bundles deb'
     runs-on: ${{ matrix.platform }}
     steps:
       - name: Checkout Repository
@@ -127,9 +128,11 @@ jobs:
 
   build-mobile-android:
     name: Build Android Mobile APK
-    # Only depends on the quality gate: a single desktop bundler hiccup must not
-    # withhold the Android APK from the release.
-    needs: [test-and-verify]
+    # Waits for the desktop jobs so the release object already exists (parallel
+    # uploads race on release creation), but still runs if one platform leg
+    # failed, so a bundler hiccup never withholds the APK.
+    needs: [test-and-verify, build-desktop-tauri]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository

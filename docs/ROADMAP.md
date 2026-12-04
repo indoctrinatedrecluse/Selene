@@ -61,5 +61,6 @@ Exercised with real keys from the operator's machine (keys never written to the 
 - Antigravity quota resets 2026-12-08 — re-check the quota chip and the "quota banner → error card" interception after reset
 - Consider surfacing BYOK credit balance in the chat meta strip (currently shown in the vault card after Test)
 - Android in-app APK install (FileProvider + `REQUEST_INSTALL_PACKAGES`) so updates do not bounce through the browser
+- Linux AppImage bundling fails with `failed to run linuxdeploy` once the 63 MB engine + 89 MB Node runtime are inside the bundle (deb/rpm both succeed). v0.6.4 therefore ships `.deb` only for Linux; next cycle should either debug linuxdeploy with `--verbose`, run it with more disk headroom, or fetch the runtime at first launch instead of embedding it
 - Unify the licence modal's vault tab onto the shared `VaultPanel` so there is exactly one key-management implementation
 - Desktop: consider caching the engine in `%APPDATA%` on first run so `Program Files` stays read-only even if Next starts writing its image cache
