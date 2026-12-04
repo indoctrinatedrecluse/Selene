@@ -15,6 +15,7 @@
     "desktop:tauri": "tauri dev",
     "desktop:tauri:build": "tauri build",
     "version:sync": "node tools/scripts/version-sync.js",
+    "release:latest-json": "node tools/scripts/build-latest-json.mjs",
     "deploy:cloudrun": "powershell -ExecutionPolicy Bypass -File tools/scripts/cloud/deploy-cloudrun.ps1"
   },
   "dependencies": {

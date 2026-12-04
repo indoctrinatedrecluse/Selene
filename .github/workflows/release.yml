@@ -134,8 +134,37 @@ jobs:
           tagName: ${{ github.event.inputs.version || github.ref_name }}
           # Title, body and release creation are handled by the
           # `prepare-release` job; tauri-action only attaches the signed
-          # bundles and the per-platform `latest.json` manifest.
+          # bundles. `latest.json` is deliberately NOT written here: three
+          # matrix legs rewriting the same release asset race each other and
+          # the loser dies with "404 ... update-a-release-asset" (seen on
+          # v0.6.6, which shipped a manifest without the Windows entry). The
+          # `finalize-updater-manifest` job builds it once instead.
+          includeUpdaterJson: false
           args: ${{ matrix.args }}
+
+  finalize-updater-manifest:
+    name: Compose Updater Manifest (latest.json)
+    # Runs once, after every desktop leg has uploaded its bundles, so the
+    # manifest is built from a stable asset list instead of being rewritten
+    # concurrently by three runners (see tools/scripts/build-latest-json.mjs).
+    needs: [prepare-release, build-desktop-tauri]
+    if: ${{ !cancelled() && (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Compose and Publish latest.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event.inputs.version || github.ref_name }}"
+          node tools/scripts/build-latest-json.mjs "$TAG"
 
   build-mobile-android:
     name: Build Android Mobile APK
