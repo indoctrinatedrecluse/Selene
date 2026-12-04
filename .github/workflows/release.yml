@@ -181,9 +181,22 @@ jobs:
 
       - name: Upload Android APK to GitHub Release
         uses: softprops/action-gh-release@v2
+        # The release object is created by tauri-action; on some runs the
+        # action-gh-release lookup by tag returns 403, so a `gh` fallback runs
+        # afterwards instead of failing the whole job.
+        continue-on-error: true
         if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ github.event.inputs.version || github.ref_name }}
           files: dist-mobile/selene-*-android.apk
+
+      - name: Ensure APK is attached to the release
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event.inputs.version || github.ref_name }}"
+          gh release upload "$TAG" dist-mobile/selene-*-android.apk --clobber \
+            || echo "::warning::APK not attached to the release; it is still available as a workflow artifact"
