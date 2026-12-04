@@ -32,9 +32,23 @@ function rmrf(target) {
   fs.rmSync(target, { recursive: true, force: true });
 }
 
-/** Recursive copy that dereferences symlinks (Windows safe). */
+/** Recursive copy that dereferences symlinks (pnpm-style links break copyFile). */
 function copyTree(from, to) {
   const stat = fs.lstatSync(from);
+  if (stat.isSymbolicLink()) {
+    const target = fs.realpathSync(from);
+    const targetStat = fs.statSync(target);
+    if (targetStat.isDirectory()) {
+      fs.mkdirSync(to, { recursive: true });
+      for (const entry of fs.readdirSync(target)) {
+        copyTree(path.join(target, entry), path.join(to, entry));
+      }
+      return;
+    }
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.copyFileSync(target, to);
+    return;
+  }
   if (stat.isDirectory()) {
     fs.mkdirSync(to, { recursive: true });
     for (const entry of fs.readdirSync(from)) {
@@ -69,7 +83,17 @@ if (!fs.existsSync(path.join(standaloneDir, "server.js"))) {
 console.log("[desktop-engine] assembling bundled Next.js server...");
 rmrf(engineDir);
 fs.mkdirSync(engineDir, { recursive: true });
-copyTree(standaloneDir, engineDir);
+
+// Next's standalone output also traces repo directories that are not part of
+// the runtime (mobile/, src/, tools/, samples/ — several GB). Ship only what
+// `server.js` actually needs.
+const ENGINE_ENTRIES = ["server.js", "package.json", ".next", "node_modules"];
+for (const entry of ENGINE_ENTRIES) {
+  const source = path.join(standaloneDir, entry);
+  if (fs.existsSync(source)) {
+    copyTree(source, path.join(engineDir, entry));
+  }
+}
 
 // The standalone bundle does not include static chunks or public assets.
 if (fs.existsSync(staticDir)) {
