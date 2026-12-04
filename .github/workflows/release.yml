@@ -52,7 +52,9 @@ jobs:
           - platform: 'macos-latest'
             args: ''
           - platform: 'ubuntu-22.04'
-            args: ''
+            # rpm is redundant next to the .deb and the AppImage bundler has to
+            # squash far fewer duplicated bytes without it.
+            args: '--bundles deb,appimage'
     runs-on: ${{ matrix.platform }}
     steps:
       - name: Checkout Repository
@@ -95,6 +97,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # The bundled Node runtime plus the Next.js engine make `strip` on
+          # linuxdeploy flaky and slow; skip it for AppImage assembly.
+          NO_STRIP: true
         with:
           tagName: ${{ github.ref_name }}
           releaseName: 'Selene ${{ github.ref_name }} — Titan Edition'
@@ -122,7 +127,9 @@ jobs:
 
   build-mobile-android:
     name: Build Android Mobile APK
-    needs: [test-and-verify, build-desktop-tauri]
+    # Only depends on the quality gate: a single desktop bundler hiccup must not
+    # withhold the Android APK from the release.
+    needs: [test-and-verify]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
