@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{Manager, RunEvent};
@@ -10,6 +11,26 @@ use tauri_plugin_updater::UpdaterExt;
 
 /// Loopback port the bundled Next.js engine is served on.
 const ENGINE_PORT: u16 = 4820;
+
+/// Converts a resolved path into the plain DOS form the Node engine can parse.
+///
+/// Tauri hands bundled resources back with the Windows verbatim prefix
+/// (`\\?\C:\...`). Node's CommonJS resolver cannot cope with that form: passing
+/// it as the entry script makes Node interpret the argument as a drive-relative
+/// reference and abort with `EISDIR: illegal operation on a directory, lstat
+/// 'C:'`, so the sidecar dies before it ever binds a port. Everything the engine
+/// touches (entry script, working directory, data directory) therefore goes
+/// through this helper.
+fn engine_path(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{}", rest);
+    }
+    if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        return rest.to_string();
+    }
+    raw.into_owned()
+}
 
 /// Keeps the spawned engine child process alive for the app lifetime so it can
 /// be terminated deterministically when the window closes.
@@ -116,13 +137,13 @@ fn spawn_engine(app: &tauri::AppHandle) -> Result<CommandChild, String> {
         .shell()
         .sidecar("selene-engine")
         .map_err(|e| e.to_string())?
-        .args([server_js.to_string_lossy().to_string()])
-        .current_dir(&engine_dir)
+        .args([engine_path(&server_js)])
+        .current_dir(engine_path(&engine_dir))
         .env("PORT", ENGINE_PORT.to_string())
         .env("HOSTNAME", "127.0.0.1")
         .env("NODE_ENV", "production")
         .env("NEXT_TELEMETRY_DISABLED", "1")
-        .env("SELENE_DATA_DIR", data_dir.to_string_lossy().to_string())
+        .env("SELENE_DATA_DIR", engine_path(&data_dir))
         .spawn()
         .map_err(|e| e.to_string())?;
 
@@ -231,4 +252,36 @@ pub fn run() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::engine_path;
+    use std::path::Path;
+
+    /// Tauri resolves bundled resources with the `\\?\` verbatim prefix; the Node
+    /// sidecar cannot parse it, so the helper must always emit a plain DOS path.
+    #[test]
+    fn strips_verbatim_prefix_from_drive_paths() {
+        assert_eq!(
+            engine_path(Path::new(r"\\?\C:\Software\Selene\engine\server.js")),
+            r"C:\Software\Selene\engine\server.js"
+        );
+    }
+
+    #[test]
+    fn rewrites_verbatim_unc_paths() {
+        assert_eq!(
+            engine_path(Path::new(r"\\?\UNC\server\share\engine\server.js")),
+            r"\\server\share\engine\server.js"
+        );
+    }
+
+    #[test]
+    fn leaves_plain_paths_untouched() {
+        assert_eq!(
+            engine_path(Path::new(r"C:\Software\Selene\engine")),
+            r"C:\Software\Selene\engine"
+        );
+    }
 }

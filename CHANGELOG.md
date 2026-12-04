@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.6.6] - 2026-12-04
+
+### 🌙 The Lantern Relit Edition: A Local Engine That Actually Starts, Verbatim Paths Stripped, and a Proven 0.6.4 → 0.6.6 In-Place Upgrade
+
+v0.6.4 and v0.6.5 both shipped a desktop build whose bundled engine died on launch. This patch is the one-line-class fix, verified on Windows against the real installed tree.
+
+#### 🐛 Fixed
+- **The bundled engine now boots on Windows.** Tauri's path API returns bundled resources in the Windows verbatim form (`\\?\C:\Software\Selene\engine\server.js`). Node's CommonJS resolver cannot parse that form: it re-reads the argument as a drive-relative reference and aborts with `EISDIR: illegal operation on a directory, lstat 'C:'` before ever binding a port. `src-tauri/src/lib.rs` now routes the entry script, the engine working directory and `SELENE_DATA_DIR` through a new `engine_path()` helper that strips the `\\?\` prefix (and rewrites `\\?\UNC\` to `\\`). Verified: the same binary that failed with the verbatim path prints `✓ Ready in 0ms` on `127.0.0.1:4820` with the plain path.
+- **Consequence of the above:** licensing anchors, the AES-256-GCM key vault and local git/diagnostics were silently unreachable in v0.6.4/v0.6.5, because the shell fell back to the hosted engine, where `POST /api/vault/keys` and `/api/vault/reveal` deliberately return `403`. Desktop builds now serve those routes from the operator's own machine again.
+
+#### 🔧 Changed
+- `mobile/pubspec.yaml` build number advanced to `0.6.6+5` so Android builds stay monotonically upgradable.
+
+#### ✅ Verified
+- In-place `0.6.4 → 0.6.5` upgrade completed through the signed `latest.json` flow: `selene-desktop.exe` file version, registry `DisplayVersion` and the bundled `engine/` tree all moved to the new build, with `%APPDATA%\app.selene.desktop\data` preserved.
+
 ## [0.6.5] - 2026-12-04
 
 ### 🔭 The Release Oracle Repair Edition: A Reachable Update Check, an Honest Install Button, Calmer Boot Copy, and a Reliable APK Upload

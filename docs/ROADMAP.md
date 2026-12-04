@@ -39,8 +39,25 @@ correctly rejected with `401 INVALID_APP_ATTESTATION`.
 - [x] APK attach: `gh release upload --clobber` (5 retries) first, `action-gh-release` as fallback
 - [x] Release body: Windows `.msi` + NSIS `.exe`, macOS arm64 `.dmg`, Linux `.deb` only, Android `.apk`
 - [x] Dropped the stale `NO_STRIP` AppImage workaround
-- [ ] Round-trip confirmation of `0.6.4 → 0.6.5` on Windows (needs the published manifest and
-      an installed v0.6.4 build) — still the one open proof point
+- [x] Round-trip confirmation of `0.6.4 → 0.6.5` on Windows — proven 2026-12-04 against the
+      published manifest: the in-place install moved `selene-desktop.exe` file version, the
+      registry `DisplayVersion` and the bundled `engine/` tree to the new build while
+      `%APPDATA%\app.selene.desktop\data` survived untouched
+
+---
+
+## v0.6.6 — Local engine boot repair — ✅ SHIPPED 2026-12-04
+
+The `0.6.4 → 0.6.5` round trip exposed the real reason the desktop shell kept landing on the
+hosted engine: the sidecar was started with a Windows verbatim path (`\\?\C:\...\server.js`)
+that Node's CommonJS resolver cannot parse, so it exited with
+`EISDIR: illegal operation on a directory, lstat 'C:'` before binding a port.
+
+- [x] Reproduced the failure in isolation: the shipped `selene-engine.exe` aborts on the
+      verbatim argument and prints `✓ Ready in 0ms` on `127.0.0.1:4820` with the plain path
+- [x] `engine_path()` in `src-tauri/src/lib.rs` strips `\\?\` (and rewrites `\\?\UNC\` → `\\`)
+      for the entry script, the engine working directory and `SELENE_DATA_DIR`
+- [x] Guarded by the standard suite (`npm test`) and the release workflow's verify job
 
 ---
 
