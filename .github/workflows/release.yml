@@ -57,10 +57,30 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ github.event.inputs.version || github.ref_name }}"
-          TITLE="Selene ${TAG} — Titan Edition"
-          # Stamp the version into the notes heading so every release reads
-          # "Selene vX.Y.Z — Titan Edition".
-          sed -i "s/^## 🌙 Selene — Titan Edition$/## 🌙 Selene ${TAG} — Titan Edition/" .github/RELEASE_NOTES.md
+          VERSION="${TAG#v}"
+          # The release codename comes from this version's changelog headline
+          # ("### 🌙 The Lantern Relit Edition: …" -> "The Lantern Relit Edition"),
+          # so the GitHub title always matches the narrative the notes tell. The
+          # in-app edition string (`APP_EDITION`) is independent and may differ.
+          # Byte-safe trimming: strip "### ", then any leading non-ASCII prefix
+          # (emoji) one character at a time, then cut at the first colon.
+          HEADLINE="$(awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 {found=1; next} found && /^### / {print; exit}' CHANGELOG.md)"
+          CODENAME=""
+          if [ -n "$HEADLINE" ]; then
+            CODENAME="${HEADLINE#\#\#\# }"
+            while [ -n "$CODENAME" ] && [[ ! "${CODENAME:0:1}" =~ [A-Za-z] ]]; do
+              CODENAME="${CODENAME:1}"
+            done
+            CODENAME="${CODENAME%%:*}"
+          fi
+          case "$CODENAME" in
+            *Edition*) : ;;
+            *) CODENAME="Titan Edition" ;;
+          esac
+          TITLE="Selene ${TAG} — ${CODENAME}"
+          # Stamp the codename into the notes heading so every release reads
+          # "Selene vX.Y.Z — <Codename>".
+          sed -i -E "s/^## 🌙 Selene — .+$/## 🌙 Selene ${TAG} — ${CODENAME}/" .github/RELEASE_NOTES.md
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $TAG already exists; refreshing title and notes."
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes-file .github/RELEASE_NOTES.md

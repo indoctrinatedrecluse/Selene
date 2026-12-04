@@ -4,7 +4,64 @@ Notes only. Nothing in this file is implemented until the work items are checked
 
 ---
 
-## v0.6.5 — Release-oracle repair — ✅ SHIPPED 2026-12-04
+## v0.7.0 — Release signing & installer hygiene — ⏳ PENDING
+
+Deferred out of the `0.6.x` line on purpose: this is an **identity/toolchain** problem, not a code
+defect, so it must not hold a hotfix hostage. `0.6.6` installs and upgrades correctly without it; the
+only cost is a first-run security prompt. Target: **v0.7.0 (major), not a `0.6.x` patch.**
+
+### 1. Windows binaries and installers are unsigned — ⏳ pending
+
+**Observed 2026-12-04** installing `Selene_0.6.6_x64-setup.exe` on Windows 11: SmartScreen reports an
+unknown publisher and requires *More info → Run anyway*. Nothing in the shipped payload carries an
+Authenticode signature.
+
+| Artifact | Signature today | Consequence |
+| --- | --- | --- |
+| `Selene_0.6.6_x64-setup.exe` (NSIS) | none | SmartScreen "unrecognized app" prompt |
+| `Selene_0.6.6_x64_en-US.msi` | none | same prompt, plus blocked managed installs |
+| `selene-desktop.exe` / `selene-engine.exe` | none | EDR/AV heuristics flag the bundled Node runtime |
+| `latest.json` + `.sig` | **minisign (real)** | unchanged — the updater trust anchor, not Authenticode |
+
+Note: the `Sign installers` line in the app's Git-workspace Actions panel is *simulated demo output*,
+not a real CI step. Do not read it as evidence of signing.
+
+- [ ] Acquire a signing identity — decide between **Azure Trusted Signing** (subscription, individual
+      eligibility, no hardware token to babysit) and an **OV/EV certificate** (CA-issued; hardware token
+      or cloud HSM required by the 2023 CA/B baseline)
+- [ ] CI: import the certificate / authenticate to the signing service on the `windows-latest` leg
+- [ ] Tauri: configure `bundle.windows.signCommand` (or `certificateThumbprint` + `digestAlgorithm` +
+      `timestampUrl`) so `tauri build` signs the installers *and* the bundled binaries
+- [ ] Gate the release: `signtool verify /pa /all` on every published Windows artifact, failing the
+      Windows leg (or `finalize-updater-manifest`) when verification fails
+- [ ] Publish the expected publisher/subject string in the README so users can confirm it
+- [ ] Re-verify the `0.6.4 → next` in-place upgrade with signed payloads — the updater must still accept
+      the minisign manifest; Authenticode is an additional, independent trust layer, not a replacement
+
+### 2. macOS `.dmg` is neither signed nor notarized — ⏳ pending
+
+`Selene_0.6.6_aarch64.dmg` carries no Developer ID signature and is not notarized, so Gatekeeper treats
+it as an unidentified developer build and requires `xattr -dr com.apple.quarantine` before first launch.
+
+- [ ] Apple Developer Program membership + Developer ID Application certificate
+- [ ] CI: sign the `.app` with hardened runtime and entitlements, `notarytool submit --wait`, then
+      `xcrun stapler staple` the `.dmg`
+- [ ] Drop the quarantine workaround from the README once stapling is verified
+
+### 3. Duplicate Add/Remove Programs entry after the MSI → NSIS migration — ⏳ pending
+
+Observed 2026-12-04 on the operator machine: installing the `0.6.6` NSIS setup over a `0.6.4` **MSI**
+install leaves `Apps & Features` listing `Selene` twice — the stale MSI product
+(`{F79B4738-5566-4D7B-B95F-2E7EE2B4E39C}`, `DisplayVersion 0.6.4`) plus the NSIS entry (`0.6.6`). Both
+point at `C:\Software\Selene`; only the NSIS uninstaller is functional.
+
+- [ ] Standardise on one Windows installer format per major line (recommendation: NSIS only)
+- [ ] During install, detect a previous MSI product and `msiexec /X{OLD-PRODUCT-CODE} /qn` it before
+      laying down files, so the migration leaves exactly one uninstall entry
+- [ ] Cover it with a scripted `0.6.4`-MSI → `v0.7.0` round trip asserting a single `Apps & Features` row
+
+---
+
 
 Opened with two operator reports on a v0.6.4 install: the Updates modal answered
 `Update service responded with status 401`, and an **Install now** button appeared even
