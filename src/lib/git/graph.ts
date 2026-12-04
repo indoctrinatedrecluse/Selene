@@ -7,6 +7,8 @@
  * locally and mirrored into Chronos snapshots by the source-control drawer.
  */
 
+import { APP_VERSION } from "@/lib/version";
+
 export const GIT_GRAPH_STORAGE_KEY = "selene.git.graph.v2";
 const GIT_GRAPH_EVENT = "selene:git-graph-changed";
 
@@ -559,7 +561,7 @@ export function createGitTag(
 ): { ok: boolean; error?: string } {
   const tagName = name.trim();
   if (!/^v?[0-9A-Za-z._-]{1,40}$/.test(tagName)) {
-    return { ok: false, error: "Tags look like v0.6.5 or release-candidate." };
+    return { ok: false, error: `Tags look like v${APP_VERSION} or release-candidate.` };
   }
   const current = loadGitGraph();
   if (current.tags.some((tag) => tag.name === tagName)) {

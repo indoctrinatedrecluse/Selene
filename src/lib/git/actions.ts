@@ -7,6 +7,8 @@
  * without requiring a real workflow backend.
  */
 
+import { APP_VERSION } from "@/lib/version";
+
 export const GIT_ACTIONS_STORAGE_KEY = "selene.git.actions.v1";
 const GIT_ACTIONS_EVENT = "selene:git-actions-changed";
 
@@ -136,16 +138,16 @@ const LOG_FLAVOUR: Record<string, string[]> = {
   Lint: ["eslint . --max-warnings=0", "clean"],
   "Validate samples": ["20 sample documents parsed", "mermaid blocks balanced"],
   "Render smoke test": ["rendered 20/20 samples", "no overflow warnings"],
-  "Version sync": ["version.js 0.6.5", "10 files in sync"],
+  "Version sync": [`version.js ${APP_VERSION}`, "10 files in sync"],
   "next build": ["compiled successfully in 41.2s", "route table emitted"],
-  "Upload artifacts": ["uploaded selene-web-0.6.5.zip (18.4 MB)"],
+  "Upload artifacts": [`uploaded selene-web-${APP_VERSION}.zip (18.4 MB)`],
   "Rust toolchain": ["stable-x86_64-pc-windows-msvc active"],
-  "Tauri bundle": ["bundled 3 binaries", "selene_0.6.5_x64_en-US.msi"],
+  "Tauri bundle": ["bundled 3 binaries", `selene_${APP_VERSION}_x64_en-US.msi`],
   "Sign installers": ["signtool verified"],
   "Authenticate to GCP": ["activated service account selene-ci"],
-  "Build image": ["pushed gcr.io/selene/app:0.6.5"],
+  "Build image": [`pushed gcr.io/selene/app:${APP_VERSION}`],
   "gcloud run deploy": ["deploying revision selene-00019", "traffic 100% → selene-00019"],
-  "Health probe": ["GET /api/health → 200", "version 0.6.5"],
+  "Health probe": ["GET /api/health → 200", `version ${APP_VERSION}`],
   "Validate markdown": ["frontmatter ok · 0 broken links"],
   "Snapshot renders": ["captured 20 previews"],
   "Publish gallery": ["published to /samples"],

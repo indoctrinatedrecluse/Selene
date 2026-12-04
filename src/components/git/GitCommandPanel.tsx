@@ -20,6 +20,7 @@ import {
   recordCommit,
   resetGitGraph,
 } from "@/lib/git/graph";
+import { APP_VERSION } from "@/lib/version";
 
 interface GitCommandPanelProps {
   graph: GitGraphState;
@@ -171,7 +172,7 @@ export function GitCommandPanel({
     { label: "fetch", icon: RefreshCw, action: () => run("fetch") },
     { label: "pull", icon: ArrowDownToLine, action: () => run("pull") },
     { label: "stash", icon: Archive, action: () => run("stash") },
-    { label: "tag v0.6.5", icon: Tag, action: () => run("tag v0.6.5") },
+    { label: `tag v${APP_VERSION}`, icon: Tag, action: () => run(`tag v${APP_VERSION}`) },
     { label: "reset demo", icon: Trash2, action: () => run("reset") },
   ];
 
