@@ -39,7 +39,7 @@ $ProjectRoot = (Resolve-Path (Join-Path $ScriptDir "..\..\..")).Path
 Set-Location $ProjectRoot
 
 $PkgPath = Join-Path $ProjectRoot "package.json"
-$AppVersion = "0.6.4"
+$AppVersion = "0.6.5"
 if (Test-Path $PkgPath) {
     try {
         $pkgJson = Get-Content $PkgPath -Raw | ConvertFrom-Json

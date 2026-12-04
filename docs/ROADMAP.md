@@ -4,6 +4,46 @@ Notes only. Nothing in this file is implemented until the work items are checked
 
 ---
 
+## v0.6.5 — Release-oracle repair — ✅ SHIPPED 2026-12-04
+
+Opened with two operator reports on a v0.6.4 install: the Updates modal answered
+`Update service responded with status 401`, and an **Install now** button appeared even
+though the build was current. See `CHANGELOG.md` → `[0.6.5]`.
+
+### 1. `401` from `/api/updates/check` — ✅ fixed
+
+**Root cause:** the attestation proxy (`src/proxy.ts`) matches `/api/:path*` and allowlists
+only `/api/health`, `/api/license/*` and `/api/share*`. The update check used a bare
+`fetch()` with no `x-selene-*` headers, so the request hit the protected branch and was
+correctly rejected with `401 INVALID_APP_ATTESTATION`.
+
+- [x] Server: `/api/updates*` allowlisted (public GitHub release metadata only — an install
+      must be able to fetch the build that repairs it, even with a drifted attestation)
+- [x] Client: `checkForAppUpdates()` uses the signed `apiFetch()` helper
+- [x] Client: HTTP statuses mapped to human sentences; partial payloads normalised (the
+      GitHub-error branch returned no `assets`, which would have thrown in the modal)
+
+### 2. Phantom in-place install on a current build — ✅ fixed
+
+- [x] `SeleneUpdateModal` tracks `idle → checking → available | current`; **Install now**
+      only renders when `check_for_update` returns a real pending version
+- [x] Current builds show an *Up to date* pill; the refresh button re-runs both checks
+
+### 3. Boot copy without engine internals — ✅ done
+
+- [x] `desktop-dist/index.html`, `SeleneSplashScreen.tsx` and `app/page.tsx` now use short,
+      friendly lines (*Waking the moon…*, *Lighting the lantern…*, *Ready — opening the canvas…*)
+
+### 4. Release pipeline hygiene — ✅ done
+
+- [x] APK attach: `gh release upload --clobber` (5 retries) first, `action-gh-release` as fallback
+- [x] Release body: Windows `.msi` + NSIS `.exe`, macOS arm64 `.dmg`, Linux `.deb` only, Android `.apk`
+- [x] Dropped the stale `NO_STRIP` AppImage workaround
+- [ ] Round-trip confirmation of `0.6.4 → 0.6.5` on Windows (needs the published manifest and
+      an installed v0.6.4 build) — still the one open proof point
+
+---
+
 ## v0.6.4 — Auto-updater repair & BYOK key verification — ✅ SHIPPED 2026-12-04
 
 Both planned workstreams are complete; see `CHANGELOG.md` → `[0.6.4]` for the full record.
@@ -31,7 +71,7 @@ actually running the *hosted* Cloud Run UI, so licence and key state never persi
 - [x] CI: build with signing env and publish a per-platform `latest.json`
 - [x] In-app surface: native *Install now / Later* dialog 12 s after launch plus an "Install now" card in the Updates modal (calls `install_update`, reports classified failures, silent when current)
 - [x] Hosted web build deliberately does **not** attempt installs — the desktop card only renders when the Tauri bridge is present
-- [ ] Round-trip confirmation of `0.6.3 → 0.6.4` (and `0.6.4 → 0.6.5`) on Windows — first real proof point for the next release, needs the published manifest
+- [ ] Round-trip confirmation of `0.6.3 → 0.6.4` on Windows — still pending; the `0.6.4 → 0.6.5` proof point moved to the v0.6.5 section above
 
 ### 2. Verify DeepSeek + Gemini (Google AI Studio) keys against the v0.6.3 features — ✅ verified, two defects fixed
 

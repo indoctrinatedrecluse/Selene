@@ -20,7 +20,7 @@ const SeleneEditor = dynamic(
               <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-spin" />
             </div>
             <div className="text-xs text-sky-400/90 font-serif italic">
-              Titaness of the Moon • Polymorphic Live Render Engine
+              Titaness of the Moon • Warming up the canvas
             </div>
           </div>
         </div>

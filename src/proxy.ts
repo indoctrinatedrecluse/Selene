@@ -105,7 +105,14 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // 4. For all protected data and computation endpoints:
+  // 4. Release metadata for the updater: read-only GitHub release info that must
+  //    stay reachable even when a build is unlicensed or its attestation has
+  //    drifted, otherwise the update path deadlocks itself with a 401.
+  if (pathname.startsWith("/api/updates")) {
+    return NextResponse.next();
+  }
+
+  // 5. For all protected data and computation endpoints:
   // (/api/documents, /api/vault, /api/project, /api/ai/*)
 
   // A. App Attestation Verification

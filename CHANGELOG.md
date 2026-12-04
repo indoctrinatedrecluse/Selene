@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.6.5] - 2026-12-04
+
+### 🔭 The Release Oracle Repair Edition: A Reachable Update Check, an Honest Install Button, Calmer Boot Copy, and a Reliable APK Upload
+
+v0.6.4 finally *had* an updater, but opening **Updates** still answered `Update service responded with status 401` and offered an **Install now** button on a build that was already current. Both are client-side dead ends, and both are fixed here.
+
+#### 🔄 1. The 401 Explained and Removed (`src/proxy.ts`, `src/lib/services/update-checker.ts`)
+- **Root cause**: the app-attestation proxy matches every `/api/:path*` and only allowlists `/api/health`, `/api/license/*` and `/api/share*`. `/api/updates/check` fell through to the protected branch, while the modal used a bare `fetch("/api/updates/check")` that never carried `x-selene-app-id` / `x-selene-timestamp` / `x-selene-signature`. The endpoint therefore answered `401 INVALID_APP_ATTESTATION`, and the modal printed the raw status — the message you saw was the security gate doing its job on a request that had no right to be gated.
+- **Fix A (server)**: `/api/updates*` is now public. It exposes nothing but public GitHub release metadata, and it *must* stay reachable even from an install whose licence or attestation has drifted — otherwise a broken build can never download the build that fixes it.
+- **Fix B (client)**: `checkForAppUpdates()` now calls the signed `apiFetch()` helper, so the request is attested (and carries the licence token when one is cached) even against backends that still gate it.
+- **Fix C (honesty)**: HTTP failures are translated into sentences (`"The release oracle refused this build's signature…"`, `"…offline for a moment"`) instead of leaking status codes, and every response is normalised — the GitHub-error branch of the route returns no `assets` array, which would have thrown on `result.assets.find(...)` in the modal.
+
+#### 👻 2. No More Phantom "Install now" (`src/components/updates/SeleneUpdateModal.tsx`)
+- The in-place card previously rendered an enabled **Install now** whenever the Tauri bridge existed, so a current build looked updatable and clicking it just produced `SELENE_UP_TO_DATE`.
+- It now owns an explicit `idle → checking → available | current` state: the button appears only when `check_for_update` returns a real pending version (labelled with it), and otherwise the card shows an **Up to date** pill. The refresh button re-runs both the web check and the native signed-manifest check.
+
+#### 🌙 3. Lighter Boot Copy (`desktop-dist/index.html`, `SeleneSplashScreen.tsx`, `app/page.tsx`)
+- The splash and boot screens no longer narrate internals ("Loading WebAssembly Python 3.12 Kernel (Pyodide)…", "Starting the local Selene engine (your keys stay on this device)…"). They now read *Waking the moon… → Lighting the lantern… → Ready — opening the canvas…*, with a plain-language reassurance that licence, keys and documents live on this machine.
+- The Updates modal's spinner line is now *"Consulting the stars…"* with *"Looking for a newer build of Selene."*, and the splash tagline/telemetry chips lost their jargon.
+
+#### 📦 4. Release Pipeline Hygiene (`.github/workflows/release.yml`)
+- **APK attach reordered**: `gh release upload --clobber` with five 20-second retries now runs *first* (it talks to the REST API directly and is idempotent), and `action-gh-release` is only a fallback when that step fails — fixing the intermittent `403` that left some releases without an APK.
+- **Release notes corrected**: Windows ships `.msi` + NSIS `.exe`, macOS ships an arm64 `.dmg`, Linux ships `.deb` only (AppImage is disabled), Android ships the Flutter `.apk` — the previous body still advertised a Linux AppImage and a universal macOS build.
+- Removed the stale `NO_STRIP` workaround that only existed for the disabled AppImage step, and the APK fallback filename now reads `package.json` instead of a hard-coded tag.
+
+#### 🧱 5. Verification & Release Hygiene
+- `tools/scripts/version-sync.js` gained a target for `mobile/lib/data/selene_version.dart` (the mobile single source of truth added in v0.6.4 was previously unmanaged), and 0.6.5 is propagated across web, Tauri (`tauri.conf.json`, `Cargo.toml`), `package.json`, `package-lock.json`, splash, Electron, mobile (`pubspec.yaml` `0.6.5+4`, version constant, updater, licence handshake, Scriptorium footer), automation scripts, the release workflow and the README badge.
+- `npx tsc --noEmit`, `npx eslint src` and `npm run build` all pass before the tag.
+
+---
+
 ## [0.6.4] - 2026-12-04
 
 ### 🛠️ The Updater, Persistence & Unified Vault Edition: A Working In-App Auto-Updater, a Local-First Desktop Engine, Uninstall-Proof License & Key Storage, a Scrollable Top Bar, a Unified Key Vault Modal on Desktop *and* Android, and Mobile BYOK Chat

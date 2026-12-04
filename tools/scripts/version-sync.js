@@ -505,6 +505,31 @@ try {
 }
 
 // -----------------------------------------------------------------------------
+// 13b. mobile/lib/data/selene_version.dart (mobile single source of truth)
+// -----------------------------------------------------------------------------
+try {
+  const mobileVersionPath = path.join(rootDir, 'mobile/lib/data/selene_version.dart');
+  if (fs.existsSync(mobileVersionPath)) {
+    let content = fs.readFileSync(mobileVersionPath, 'utf8');
+    const match = content.match(/seleneAppVersion\s*=\s*'([^']+)'/);
+    const prev = match ? match[1] : 'unknown';
+    if (prev !== targetVersion) {
+      content = content.replace(/seleneAppVersion\s*=\s*'[^']+'/, `seleneAppVersion = '${targetVersion}'`);
+      if (!isDryRun) {
+        fs.writeFileSync(mobileVersionPath, content, 'utf8');
+      }
+      recordResult('Mobile Version', 'mobile/lib/data/selene_version.dart', 'UPDATED', prev, targetVersion, 'Mobile version constant consumed by the drawer, updater and licence handshake');
+    } else {
+      recordResult('Mobile Version', 'mobile/lib/data/selene_version.dart', 'IN_SYNC', prev, prev, 'Matches target version');
+    }
+  } else {
+    recordResult('Mobile Version', 'mobile/lib/data/selene_version.dart', 'SKIPPED', 'N/A', 'N/A', 'File not found');
+  }
+} catch (err) {
+  recordResult('Mobile Version', 'mobile/lib/data/selene_version.dart', 'FAILED', 'unknown', targetVersion, err.message);
+}
+
+// -----------------------------------------------------------------------------
 // 14. Automation & Deployment Scripts (tools/scripts/**)
 // -----------------------------------------------------------------------------
 const scriptFiles = [

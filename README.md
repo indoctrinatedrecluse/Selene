@@ -3,7 +3,7 @@
 > **The Hypermodern Technical Document & Polyglot Code Canvas**  
 > *Where literate technical authoring meets 20 real-time execution sandboxes, peer-to-peer collaborative harmony, and the timeless elegance of Greek mythology.* 🚀✨
 
-[![Release](https://img.shields.io/badge/Release-v0.6.4_(Titan_Edition)-sky?style=for-the-badge&logo=rocket)](https://github.com/indoctrinatedrecluse/Selene/releases)
+[![Release](https://img.shields.io/badge/Release-v0.6.5_(Titan_Edition)-sky?style=for-the-badge&logo=rocket)](https://github.com/indoctrinatedrecluse/Selene/releases)
 [![Cloud Run Live](https://img.shields.io/badge/Google_Cloud_Run-Production_Live-4285F4?style=for-the-badge&logo=googlecloud)](https://selene-h5zdysrkqa-uc.a.run.app)
 [![Next.js 16](https://img.shields.io/badge/Next.js-16.x_(Turbopack)-black?style=for-the-badge&logo=next.js)](https://nextjs.org/)
 [![React 19](https://img.shields.io/badge/React-19.x-blue?style=for-the-badge&logo=react)](https://react.dev/)
@@ -394,10 +394,10 @@ git status
 node tools/scripts/version-sync.js
 
 # 3. Create a semantic version tag (e.g., v0.6.0)
-git tag -a v0.6.4 -m "Release v0.6.4 — Pan-Hellenic Titan Edition"
+git tag -a v0.6.5 -m "Release v0.6.5 — Pan-Hellenic Titan Edition"
 
 # 4. Push tag to GitHub
-git push origin v0.6.4
+git push origin v0.6.5
 ```
 
 GitHub Actions will automatically:

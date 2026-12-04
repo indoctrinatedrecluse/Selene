@@ -10,11 +10,11 @@ interface SeleneSplashScreenProps {
 }
 
 const BOOT_STEPS = [
-  "Aligning Nocturnal Celestial Sphere...",
-  "Loading WebAssembly Python 3.12 Kernel (Pyodide)...",
-  "Mounting Multi-Framework Sandboxes & AST Transformer...",
-  "Initializing ProseMirror Block Orchestration Engine...",
-  "Illuminating Selene Technical Canvas...",
+  "Waking the moon…",
+  "Sharpening quills…",
+  "Unrolling the canvas…",
+  "Summoning the muses…",
+  "Almost there…",
 ];
 
 export function SeleneSplashScreen({
@@ -184,7 +184,7 @@ export function SeleneSplashScreen({
           </h1>
 
           <p className="text-xs md:text-sm text-slate-400 max-w-sm leading-relaxed">
-            The Hypermodern Technical Document & Code Canvas with live in-memory sandboxes, WebAssembly data science, and native desktop execution.
+            Write, run and explore — one calm, silvery canvas for documents, code and data.
           </p>
         </div>
 
@@ -218,12 +218,12 @@ export function SeleneSplashScreen({
             <div className="flex items-center gap-2 text-[10px] font-mono text-slate-500">
               <span className="flex items-center gap-1">
                 <Cpu className="w-3 h-3 text-emerald-400" />
-                <span>WASM Ready</span>
+                <span>Local-first</span>
               </span>
               <span>•</span>
               <span className="flex items-center gap-1">
                 <ShieldCheck className="w-3 h-3 text-sky-400" />
-                <span>Zero CSS Bleed</span>
+                <span>On this device</span>
               </span>
             </div>
 

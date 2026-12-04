@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version tag (e.g. v0.6.4)'
+        description: 'Release version tag (e.g. v0.6.5)'
         required: true
-        default: 'v0.6.4'
+        default: 'v0.6.5'
 
 permissions:
   contents: write
@@ -98,29 +98,27 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # The bundled Node runtime plus the Next.js engine make `strip` on
-          # linuxdeploy flaky and slow; skip it for AppImage assembly.
-          NO_STRIP: true
         with:
           tagName: ${{ github.ref_name }}
           releaseName: 'Selene ${{ github.ref_name }} — Titan Edition'
           releaseBody: |
             ## 🌙 Selene ${{ github.ref_name }} — Titan Edition
-            
-            Welcome to the official native desktop release of **Selene — The Hypermodern Technical Document & Code Canvas**.
-            
+
+            Welcome to the official native release of **Selene — The Hypermodern Technical Document & Code Canvas**.
+
             ### 🛠️ What changed in this release
-            - **Working in-app auto-updater** — signed updater artifacts plus a `latest.json` manifest, so Selene now offers to update itself in place (Windows `.nsis`, macOS `.app.tar.gz`, Linux `.AppImage`).
-            - **Local-first desktop engine** — installers now ship the Selene engine and serve it from `127.0.0.1`, so licenses, encrypted API keys, git and AI diagnostics persist on your machine instead of an ephemeral container.
-            - **Scrollable top bar** — every action (including Lyre and Key Vault) stays reachable at any window size.
-            - **Unified API Key Vault** — one modal for storing, revealing and testing your own provider keys.
-            
-            ### 📦 Included Distributions:
-            - **Windows**: `.msi` Installer & Portable `.exe`
-            - **macOS**: Universal `.dmg` Disk Image (Apple Silicon + Intel)
-            - **Linux**: `.AppImage` & Debian `.deb` Packages
-            - **Android**: Native Flutter Release APK (`.apk`)
-            
+            - **Updates work again** — the release-metadata endpoint is now reachable from the client, so the updater reports the real version instead of `401`.
+            - **No phantom installs** — the in-place *Install now* button only appears when a signed build is actually pending; otherwise the modal says you are current.
+            - **Calmer start-up copy** — the splash and boot screens speak in plain, friendly lines instead of engine internals.
+
+            ### 📦 Included Distributions
+            - **Windows**: `.msi` installer and `.exe` (NSIS) setup
+            - **macOS**: `.dmg` disk image (Apple Silicon / arm64)
+            - **Linux**: Debian `.deb` package
+            - **Android**: Flutter release APK (`.apk`)
+
+            Signed in-place updates are published for every desktop target as `latest.json` alongside the packages above.
+
             See [CHANGELOG.md](https://github.com/indoctrinatedrecluse/Selene/blob/main/CHANGELOG.md) for full release details.
           releaseDraft: false
           prerelease: false
@@ -168,7 +166,7 @@ jobs:
         run: |
           VERSION="${{ github.event.inputs.version || github.ref_name }}"
           if [ -z "$VERSION" ]; then
-            VERSION="v0.6.0"
+            VERSION="v$(node -p "require('./package.json').version")"
           fi
           mkdir -p dist-mobile
           cp mobile/build/app/outputs/flutter-apk/app-release.apk dist-mobile/selene-${VERSION}-android.apk
@@ -179,24 +177,34 @@ jobs:
           name: selene-android-apk
           path: dist-mobile/selene-*-android.apk
 
-      - name: Upload Android APK to GitHub Release
-        uses: softprops/action-gh-release@v2
-        # The release object is created by tauri-action; on some runs the
-        # action-gh-release lookup by tag returns 403, so a `gh` fallback runs
-        # afterwards instead of failing the whole job.
+      - name: Attach Android APK to GitHub Release
+        id: attach-apk
+        # `gh` uses the REST API directly and `--clobber` makes the step
+        # idempotent, so it avoids the release-object lookup that made
+        # action-gh-release return 403 on some runs. tauri-action may still be
+        # creating the release, hence the retries.
         continue-on-error: true
-        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ github.event.inputs.version || github.ref_name }}
-          files: dist-mobile/selene-*-android.apk
-
-      - name: Ensure APK is attached to the release
         if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ github.event.inputs.version || github.ref_name }}"
-          gh release upload "$TAG" dist-mobile/selene-*-android.apk --clobber \
-            || echo "::warning::APK not attached to the release; it is still available as a workflow artifact"
+          for attempt in 1 2 3 4 5; do
+            if gh release upload "$TAG" dist-mobile/selene-*-android.apk --clobber; then
+              echo "APK attached to $TAG (attempt $attempt)."
+              exit 0
+            fi
+            echo "Attempt $attempt failed; retrying in 20s..."
+            sleep 20
+          done
+          exit 1
+
+      - name: Fallback APK Upload
+        # Only used when the `gh` upload above could not reach the release.
+        if: steps.attach-apk.outcome == 'failure' && (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch')
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ github.event.inputs.version || github.ref_name }}
+          files: dist-mobile/selene-*-android.apk

@@ -48,6 +48,9 @@ export const SeleneUpdateModal: React.FC<SeleneUpdateModalProps> = ({
   const [installBusy, setInstallBusy] = useState(false);
   const [installMessage, setInstallMessage] = useState<string | null>(null);
   const [nativeVersion, setNativeVersion] = useState<string | null>(null);
+  const [nativeCheck, setNativeCheck] = useState<"idle" | "checking" | "available" | "current">(
+    "idle"
+  );
   const [desktopBridge, setDesktopBridge] = useState<TauriInvoke | null>(null);
 
   useEffect(() => {
@@ -57,14 +60,24 @@ export const SeleneUpdateModal: React.FC<SeleneUpdateModalProps> = ({
     return () => window.clearTimeout(timer);
   }, []);
 
-  /** Asks the native updater for a pending signed release, if any. */
+  /**
+   * Asks the native signed updater whether a newer build is pending. Only a
+   * real pending version unlocks the in-place install button, so an install can
+   * never be offered on a build that is already current.
+   */
   const fetchNativeVersion = useCallback(async (): Promise<string | null> => {
     const invoke = getTauriInvoke();
     if (!invoke) return null;
+    setNativeCheck("checking");
     try {
       const info = (await invoke("check_for_update")) as { version?: string } | null;
-      return info?.version ?? null;
+      const version = info?.version ?? null;
+      setNativeVersion(version);
+      setNativeCheck(version ? "available" : "current");
+      return version;
     } catch {
+      setNativeVersion(null);
+      setNativeCheck("current");
       return null;
     }
   }, []);
@@ -95,12 +108,12 @@ export const SeleneUpdateModal: React.FC<SeleneUpdateModalProps> = ({
   const runCheck = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await checkForAppUpdates();
+      const [data] = await Promise.all([checkForAppUpdates(), fetchNativeVersion()]);
       setResult(data);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchNativeVersion]);
 
   useEffect(() => {
     let isCancelled = false;
@@ -112,15 +125,18 @@ export const SeleneUpdateModal: React.FC<SeleneUpdateModalProps> = ({
         }
       });
     }
-    if (isOpen) {
-      fetchNativeVersion().then((version) => {
-        if (!isCancelled) setNativeVersion(version);
-      });
-    }
     return () => {
       isCancelled = true;
     };
-  }, [isOpen, autoCheckOnOpen, result, fetchNativeVersion]);
+  }, [isOpen, autoCheckOnOpen, result]);
+
+  // Probe the signed manifest whenever the modal opens. Deferred past the
+  // effect body so the synchronous "checking" state update cannot cascade.
+  useEffect(() => {
+    if (!isOpen) return;
+    const timer = window.setTimeout(() => void fetchNativeVersion(), 0);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, fetchNativeVersion]);
 
   if (!isOpen) return null;
 
@@ -177,12 +193,8 @@ export const SeleneUpdateModal: React.FC<SeleneUpdateModalProps> = ({
           {loading ? (
             <div className="flex flex-col items-center justify-center py-10 space-y-3">
               <RefreshCw className="w-8 h-8 text-cyan-400 animate-spin" />
-              <p className="text-sm text-slate-300 font-medium">
-                Consulting Mount Olympus Release Oracle...
-              </p>
-              <p className="text-xs text-slate-500">
-                Checking GitHub releases for newer celestial epochs.
-              </p>
+              <p className="text-sm text-slate-300 font-medium">Consulting the stars…</p>
+              <p className="text-xs text-slate-500">Looking for a newer build of Selene.</p>
             </div>
           ) : result?.updateAvailable ? (
             <div className="p-4 rounded-xl bg-gradient-to-r from-cyan-950/40 to-indigo-950/40 border border-cyan-500/40 shadow-[0_0_20px_rgba(34,211,238,0.1)]">
@@ -254,24 +266,31 @@ export const SeleneUpdateModal: React.FC<SeleneUpdateModalProps> = ({
                 <div className="flex items-center gap-2 min-w-0">
                   <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
                   <div className="min-w-0">
-                    <h4 className="text-xs font-semibold text-white">
-                      Signed in-place updater (desktop)
-                    </h4>
+                    <h4 className="text-xs font-semibold text-white">In-place update (desktop)</h4>
                     <p className="text-[11px] text-slate-400 truncate">
-                      {nativeVersion
-                        ? `Selene ${nativeVersion} is signed and ready to install in place.`
-                        : "No signed update pending — this build is current."}
+                      {nativeCheck === "available" && nativeVersion
+                        ? `Selene ${nativeVersion} is signed and ready — install it right here.`
+                        : nativeCheck === "current"
+                          ? "You're on the newest build. Nothing to install."
+                          : "Checking the release stars…"}
                     </p>
                   </div>
                 </div>
-                <button
-                  onClick={() => void handleInstall()}
-                  disabled={installBusy}
-                  className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white text-xs font-semibold transition disabled:opacity-50"
-                >
-                  <Download className={`w-3.5 h-3.5 ${installBusy ? "animate-pulse" : ""}`} />
-                  <span>{installBusy ? "Installing..." : "Install now"}</span>
-                </button>
+                {nativeCheck === "available" ? (
+                  <button
+                    onClick={() => void handleInstall()}
+                    disabled={installBusy}
+                    className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white text-xs font-semibold transition disabled:opacity-50"
+                  >
+                    <Download className={`w-3.5 h-3.5 ${installBusy ? "animate-pulse" : ""}`} />
+                    <span>{installBusy ? "Installing…" : "Install now"}</span>
+                  </button>
+                ) : (
+                  <span className="shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-950/40 text-emerald-300 border border-emerald-500/20 text-[11px] font-mono">
+                    <CheckCircle2 className="w-3 h-3" />
+                    {nativeCheck === "current" ? "Up to date" : "Checking…"}
+                  </span>
+                )}
               </div>
               {installMessage && (
                 <p className="text-[11px] font-mono text-slate-300 break-words">{installMessage}</p>

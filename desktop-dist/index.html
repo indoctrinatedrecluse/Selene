@@ -173,7 +173,7 @@
     </svg>
 
     <div class="badge">Σ Ε Λ Η Ν Η • TITANESS OF THE MOON</div>
-    <h1>Selene <span>v0.6.4</span></h1>
+    <h1>Selene <span>v0.6.5</span></h1>
     <p class="tagline">The Hypermodern Technical Document & Code Canvas</p>
 
     <div class="quote">
@@ -184,15 +184,15 @@
     <div class="progress-bar-container">
       <div class="progress-bar"></div>
     </div>
-    <div id="status" class="status">Loading Selene polymorphic engine...</div>
+    <div id="status" class="status">Waking the moon…</div>
 
     <div style="display: flex; gap: 8px;">
       <button id="retryBtn" class="retry-btn" onclick="checkConnection()">Retry</button>
     </div>
 
     <div id="manualHint" class="manual-hint">
-      <strong>Connecting to engine...</strong><br />
-      Preparing the execution environment and live components. Please stand by.
+      <strong>Still waking up…</strong><br />
+      Your licence, keys and documents live on this machine. Retry in a moment if nothing opens.
     </div>
   </div>
 
@@ -235,11 +235,11 @@
       const target = TARGETS[targetIndex];
 
       statusEl.textContent = target === LOCAL_ENGINE_URL
-        ? "Starting the local Selene engine (your keys stay on this device)..."
-        : "Loading Selene engine and initializing canvas...";
+        ? "Lighting the lantern…"
+        : "Trying the long way round…";
 
       if (await probe(target)) {
-        statusEl.textContent = "Engine ready! Illuminating Selene Canvas...";
+        statusEl.textContent = "Ready — opening the canvas…";
         window.location.replace(target);
         return;
       }
@@ -248,9 +248,9 @@
         attempts = 0;
         if (targetIndex < TARGETS.length - 1) {
           targetIndex++;
-          statusEl.textContent = "Local engine unavailable — connecting to the hosted canvas...";
+          statusEl.textContent = "Taking the scenic route…";
         } else {
-          statusEl.textContent = "Unable to connect to the engine. Please check your network connection and retry.";
+          statusEl.textContent = "Couldn't reach Selene. Try again?";
           hintEl.style.display = "block";
           retryBtn.style.display = "inline-block";
           return;
