@@ -395,7 +395,7 @@ serves the full application from `127.0.0.1:4820`. Nothing has to be pre-install
 Footprint, as measured on `0.6.6`: ~159 MB installed (87 MB embedded Node runtime + 72 MB engine bundle)
 and a 38.8 MB NSIS setup. Since v0.7.0 the setup additionally stages ~2 MB of VC++ runtime DLLs in the
 engine directory and in the `@libsql` addon directory (item 6); that will show up in the next measurement.
- Windows ships **NSIS only** since v0.7.0 (`src-tauri/tauri.windows.conf.json`):
+Windows ships **NSIS only** since v0.7.0 (`src-tauri/tauri.windows.conf.json`):
 the duplicate *Apps & Features* rows came from upgrading an MSI install with the newer setup, so the
 installer now removes a stale MSI product (`src-tauri/nsis/selene-hooks.nsh`) before laying files down.
 
