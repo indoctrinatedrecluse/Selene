@@ -379,6 +379,31 @@ npm test
 ./tools/scripts/desktop/package-desktop.sh tauri
 ```
 
+### 5. What a desktop install assumes about the host
+
+The desktop package is a WebView2 shell plus a self-contained Node runtime (`selene-engine.exe`) that
+serves the full application from `127.0.0.1:4820`. Nothing has to be pre-installed on the target machine:
+
+| Runtime | Desktop package | Hosted (Cloud Run) |
+| --- | --- | --- |
+| **Node.js** | **not required** — `engine/selene-engine.exe` embeds Node v22.23.5 | provided by the container image |
+| **VC++ runtime** | **bundled** — the redistributable DLLs ship app-local (`bundle.windows.bundleVCRuntime`), so `@libsql/win32-x64-msvc` loads on a machine with no redistributable installed | n/a |
+| **WebView2** | shell only. The setup embeds the Evergreen bootstrapper and runs it silently, so a WebView2-free Windows 10 image needs one network fetch during setup (use `offlineInstaller` for fully offline images, +~127 MB) | n/a |
+| **UCRT** | part of Windows 10+ itself | n/a |
+| **npm, Python, a database server, a C++ toolchain** | never required at runtime | never required at runtime |
+
+Footprint, as measured on `0.6.6`: ~159 MB installed (87 MB embedded Node runtime + 72 MB engine bundle)
+and a 38.8 MB NSIS setup. Windows ships **NSIS only** since v0.7.0 (`src-tauri/tauri.windows.conf.json`):
+the duplicate *Apps & Features* rows came from upgrading an MSI install with the newer setup, so the
+installer now removes a stale MSI product (`src-tauri/nsis/selene-hooks.nsh`) before laying files down.
+
+One `next build` produces both deployment targets: Cloud Run (web and Android clients see
+`engine:"hosted"`) and the bundled engine (`engine:"local-desktop"`, answered whenever `SELENE_DATA_DIR`
+is set). Documents, the licence anchor and the key vault live in the platform data directory —
+`%APPDATA%\app.selene.desktop\data` on Windows, `~/.local/share/app.selene.desktop/data` on Linux,
+`~/Library/Application Support/app.selene.desktop/data` on macOS — and survive upgrades, because the
+engine version is welded to the app version and both ship in the same installer.
+
 ---
 
 ## 📦 Release Workflow & Tag Publishing
@@ -404,10 +429,15 @@ GitHub Actions will automatically:
 1. Run quality & sanity verification (`type-check` and `eslint`).
 2. Compile production Next.js assets with Turbopack.
 3. Build native desktop distribution packages:
-   - **Windows**: `.msi` installer & `.exe` portable binary
+   - **Windows**: NSIS `.exe` setup (the MSI was retired in v0.7.0 — one installer format, one
+     *Apps & Features* row; the setup removes a stale MSI product before installing)
    - **macOS**: Universal `.dmg` disk image (Apple Silicon + Intel)
-   - **Linux**: `.AppImage` & `.deb` package
+   - **Linux**: `.deb` package (the AppImage step is tracked in `docs/ROADMAP.md`)
 4. Publish an official GitHub Release with downloadable binary artifacts and release notes.
+
+The pipeline never runs the packaged app, so **announcing a release also needs the manual pass in
+[`docs/RELEASE-CHECKLIST.md`](docs/RELEASE-CHECKLIST.md)**: install on a clean machine, save a document,
+upgrade over it, and confirm the document survived.
 
 ---
 

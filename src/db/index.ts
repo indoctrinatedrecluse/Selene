@@ -1,30 +1,12 @@
 import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import * as schema from "./schema";
-import fs from "fs";
-import path from "path";
+import { resolveLocalDatabaseUrl } from "./database-path";
 
 // Support DATABASE_URL (Turso / remote LibSQL) or fallback to local SQLite
 const databaseUrl = process.env.DATABASE_URL;
 
-let dbUrl = databaseUrl;
-if (!dbUrl) {
-  // In serverless / container environments (like Cloud Run), use /tmp if root is read-only
-  const isServerless = process.env.K_SERVICE || process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME;
-  const baseDir = isServerless ? "/tmp" : process.cwd();
-  const dataDir = path.join(baseDir, "data");
-
-  try {
-    if (!fs.existsSync(dataDir)) {
-      fs.mkdirSync(dataDir, { recursive: true });
-    }
-  } catch (err) {
-    console.warn("Could not create local dataDir, falling back to /tmp:", err);
-  }
-
-  const dbPath = path.join(dataDir, "selene.db");
-  dbUrl = `file:${dbPath.replace(/\\/g, "/")}`;
-}
+const dbUrl = databaseUrl || resolveLocalDatabaseUrl();
 
 const client = createClient({
   url: dbUrl,

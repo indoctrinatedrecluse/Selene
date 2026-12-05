@@ -9,7 +9,7 @@ Welcome to the official native release of **Selene — The Hypermodern Technical
 - **Calmer start-up copy** — the splash and boot screens speak in plain, friendly lines instead of engine internals.
 
 ### 📦 Included Distributions
-- **Windows**: `.msi` installer and `.exe` (NSIS) setup
+- **Windows**: NSIS `.exe` setup (the MSI installer was retired in v0.7.0 — installing the setup over an old MSI install now removes the stale product, so *Apps & features* keeps a single row)
 - **macOS**: `.dmg` disk image (Apple Silicon / arm64)
 - **Linux**: Debian `.deb` package
 - **Android**: Flutter release APK (`.apk`)

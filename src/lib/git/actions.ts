@@ -142,7 +142,7 @@ const LOG_FLAVOUR: Record<string, string[]> = {
   "next build": ["compiled successfully in 41.2s", "route table emitted"],
   "Upload artifacts": [`uploaded selene-web-${APP_VERSION}.zip (18.4 MB)`],
   "Rust toolchain": ["stable-x86_64-pc-windows-msvc active"],
-  "Tauri bundle": ["bundled 3 binaries", `selene_${APP_VERSION}_x64_en-US.msi`],
+  "Tauri bundle": ["bundled 3 binaries", `Selene_${APP_VERSION}_x64-setup.exe`],
   "Sign installers": ["signtool verified"],
   "Authenticate to GCP": ["activated service account selene-ci"],
   "Build image": [`pushed gcr.io/selene/app:${APP_VERSION}`],

@@ -123,7 +123,7 @@ Validates Google Cloud SDK credentials and active identity, executes pre-flight 
 
 ### A. Packaging Desktop Distributions (`package-desktop`)
 Compiles production bundles and generates native distribution packages:
-- **Tauri v2 (Rust)**: `.msi` and `.exe` on Windows; `.dmg` on macOS; `.AppImage` and `.deb` on Linux.
+- **Tauri v2 (Rust)**: NSIS `.exe` setup on Windows (no MSI — see `docs/ROADMAP.md` v0.7.0 item 3); `.dmg` on macOS; `.AppImage` and `.deb` on Linux.
 - **Electron**: Configures and packages cross-platform Electron shell.
 
 ```powershell

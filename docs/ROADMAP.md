@@ -17,6 +17,10 @@ desktop sidecar behaves on a PC that has never seen Node, a build toolchain or a
 Target: **v0.7.0 (major), not a `0.6.x` patch** — with item 4 flagged as fix-before-release, because it
 is a data-loss path rather than a papercut.
 
+**Status 2026-12-05:** items 3–8 are implemented in code and unit-verified where that is possible without
+a build; each carries an explicit "needs a packaged build / clean image" step that the next release tag
+must clear (`docs/RELEASE-CHECKLIST.md`). Items 1–2 stay blocked on signing credentials.
+
 ### 1. Windows binaries and installers are unsigned — ⏳ pending
 
 **Observed 2026-12-04** installing `Selene_0.6.6_x64-setup.exe` on Windows 11: SmartScreen reports an
@@ -55,19 +59,25 @@ it as an unidentified developer build and requires `xattr -dr com.apple.quaranti
       `xcrun stapler staple` the `.dmg`
 - [ ] Drop the quarantine workaround from the README once stapling is verified
 
-### 3. Duplicate Add/Remove Programs entry after the MSI → NSIS migration — ⏳ pending
+### 3. Duplicate Add/Remove Programs entry after the MSI → NSIS migration — 🛠 fixed in code, needs a build to verify
 
 Observed 2026-12-04 on the operator machine: installing the `0.6.6` NSIS setup over a `0.6.4` **MSI**
 install leaves `Apps & Features` listing `Selene` twice — the stale MSI product
 (`{F79B4738-5566-4D7B-B95F-2E7EE2B4E39C}`, `DisplayVersion 0.6.4`) plus the NSIS entry (`0.6.6`). Both
 point at `C:\Software\Selene`; only the NSIS uninstaller is functional.
 
-- [ ] Standardise on one Windows installer format per major line (recommendation: NSIS only)
-- [ ] During install, detect a previous MSI product and `msiexec /X{OLD-PRODUCT-CODE} /qn` it before
-      laying down files, so the migration leaves exactly one uninstall entry
+- [x] Standardise on one Windows installer format per major line — `src-tauri/tauri.windows.conf.json`
+      pins `bundle.targets: ["nsis"]`, so the Windows leg no longer produces an MSI to double up with
+- [x] During install, detect a previous MSI product and `msiexec /X{OLD-PRODUCT-CODE} /qn` it before
+      laying down files — `src-tauri/nsis/selene-hooks.nsh` (`NSIS_HOOK_PREINSTALL`) walks the
+      HKLM / HKLM-WOW64 / HKCU `Uninstall` keys, keeps only MSI-shaped `{GUID}` keys whose `DisplayName`
+      starts with `Selen`, and removes them. Compile-checked against the NSIS that `tauri` ships
+      (makensis 3.13) and dry-run over this machine's real ARP table: 336 MSI entries scanned, **0 false
+      positives** on the live NSIS entry, positive control fires
 - [ ] Cover it with a scripted `0.6.4`-MSI → `v0.7.0` round trip asserting a single `Apps & Features` row
+      — needs a packaged build; the manual steps are in `docs/RELEASE-CHECKLIST.md` §1
 
-### 4. The documents database is written inside the install tree — ⏳ pending (fix before release)
+### 4. The documents database is written inside the install tree — 🛠 fixed in code, per-machine run still to confirm
 
 Found by code inspection 2026-12-04 while reviewing how the bundled engine behaves on a fresh PC. Not
 yet reproduced end-to-end: no `selene.db` exists on the operator machine, because the file is created
@@ -94,24 +104,38 @@ by `current_dir()` in `spawn_engine` (`src-tauri/src/lib.rs`) and again by Next'
   `INVALID_APP_ATTESTATION` to anything outside the app. Nothing has been lost yet, and the bug only
   surfaces when a user first saves a document.
 
-- [ ] Resolve `selene.db` through `selene-paths.ts` / `SELENE_DATA_DIR` instead of `process.cwd()`
-- [ ] Migrate an existing `<install>\engine\data\selene.db` into the data dir on first boot, then remove
-      the original
-- [ ] Test: the resolved DB path is outside the install tree and survives a simulated reinstall
+- [x] Resolve `selene.db` through `selene-paths.ts` / `SELENE_DATA_DIR` instead of `process.cwd()` —
+      the URL now comes from `src/db/database-path.ts` → `resolveSeleneDataDir()`, which is the same
+      resolver that already backs the licence, vault and workspace state. Hosted/container behaviour is
+      deliberately untouched (`/tmp/data` when `K_SERVICE`/`VERCEL`/`AWS_LAMBDA_FUNCTION_NAME` is set)
+- [x] Migrate an existing `<install>\engine\data\selene.db` into the data dir on first boot, then remove
+      the original — `migrateLegacyDatabase()` moves `selene.db` plus its `-wal`/`-shm`/`-journal`
+      sidecars (rename, falling back to copy+unlink across volumes) and never overwrites a database that
+      already exists in the data dir
+- [x] Test: the resolved DB path is outside the install tree and survives a simulated reinstall —
+      `npm run verify:paths` (`tools/scripts/verify-desktop-paths.mjs`) bundles the module with esbuild,
+      then asserts 6/6: path is `<SELENE_DATA_DIR>/selene.db`, is not inside the install tree, the data
+      dir is created on first open, a 0.6.x database + WAL in `<install>\engine\data` is moved and the
+      original removed, the database survives wiping the install tree, and `src/db/index.ts` no longer
+      mentions `process.cwd()`. Wired into `npm test`
 - [ ] Reproduce the read-only failure (per-machine NSIS into `C:\Program Files`) before closing this item
+      — now expected to pass rather than fail, but it needs a real per-machine install
+      (`docs/RELEASE-CHECKLIST.md` §1 covers the per-user path)
 
-### 5. A first run on Windows can need internet for WebView2 — ⏳ pending
+### 5. A first run on Windows can need internet for WebView2 — 🛠 configured, clean-image install still to confirm
 
 `tauri.conf.json` sets no `bundle.windows.webviewInstallMode`, so Tauri's default bootstrapper downloads
 the Evergreen runtime when it is missing. Windows 11 ships WebView2; a clean Windows 10 image may not,
 and an offline install then has no window at all. Note this is a *shell* requirement only — the engine is
 a console sidecar and never touches WebView2.
 
-- [ ] Set `bundle.windows.webviewInstallMode` to `embedBootstrapper` (~2 MB, one online fetch) or
-      `offlineInstaller` (~130 MB, fully offline) and say which in the README
-- [ ] Confirm an offline install launches and reaches `/api/health` on a WebView2-free Win10 image
+- [x] Set `bundle.windows.webviewInstallMode` to `embedBootstrapper` (~2 MB, one online fetch) and say
+      which in the README — set with `silent: true` in `src-tauri/tauri.conf.json`; the README runtime
+      matrix now states the trade-off and points at `offlineInstaller` (+~127 MB) for air-gapped images
+- [ ] Confirm an offline install launches and reaches `/api/health` on a WebView2-free Win10 image —
+      `docs/RELEASE-CHECKLIST.md` §1 step 1
 
-### 6. The `@libsql` native module assumes `vcruntime140.dll` exists — ⏳ pending
+### 6. The `@libsql` native module assumes `vcruntime140.dll` exists — 🛠 bundled, clean-image load still to confirm
 
 Verified 2026-12-04 against the installed payload. Exactly two native modules ship
 (`engine\node_modules\**\*.node`) and both were load-tested with the bundled runtime
@@ -130,32 +154,41 @@ runtime, so a pristine image with no redistributable installed would fail to loa
 with it `/api/documents*` and `/api/share*` (`/api/health` keeps reporting `ok`, because it touches no
 native code and gated routes 401 in middleware before the handler's imports resolve).
 
-- [ ] Ship the redistributable DLLs app-local beside the sidecar (the loader searches the loading
-      module's directory first) or link libsql statically
-- [ ] Assert it on a Windows Sandbox / clean Win10 image with no VC++ redistributable installed
+- [x] Ship the redistributable DLLs app-local beside the sidecar (the loader searches the loading
+      module's directory first) or link libsql statically — `bundle.windows.bundleVCRuntime: true` in
+      `src-tauri/tauri.conf.json`, which is exactly Tauri's supported form of "app-local": the MSVC
+      runtime DLLs are copied next to the app/sidecar binaries and installed with them, so
+      `@libsql\win32-x64-msvc` no longer depends on a machine-wide redistributable
+- [ ] Assert it on a Windows Sandbox / clean Win10 image with no VC++ redistributable installed —
+      `docs/RELEASE-CHECKLIST.md` §1 (pre-flight checks `System32\vcruntime140.dll` is absent, then
+      requires a document save, which is the first code path that loads libsql)
 
-### 7. Release checklist: fresh-machine smoke test — ⏳ pending
+### 7. Release checklist: fresh-machine smoke test — 🛠 written, to run on the next tag
 
 None of items 4–6 is exercised by the current pipeline, which proves the build compiles and the manifest
 composes but never runs the bundled engine on a machine that is not the operator's.
 
-- [ ] Windows Sandbox / clean VM: install → `selene-engine` binds `127.0.0.1:4820` → `/api/health` reports
+- [x] Write the checklist — [`docs/RELEASE-CHECKLIST.md`](RELEASE-CHECKLIST.md): Windows Sandbox /
+      clean VM, install → `selene-engine` binds `127.0.0.1:4820` → `/api/health` reports
       `engine:"local-desktop"` → create a document → upgrade to the next build → **the document is still
-      there** (this single step would have caught item 4)
-- [ ] Run the same pass for the `.deb` (no Node, no webkit2gtk preinstalled) and the `.dmg`
+      there** (this single step would have caught item 4), plus the uninstall and single-ARP-row checks.
+      Linked from the README release section
+- [ ] Run that pass for Windows, the `.deb` (no Node, no `webkit2gtk` preinstalled) and the `.dmg` on the
+      next tagged build — cannot be done from the operator machine, which is the machine that built it
 - [ ] Record the result in the release notes instead of a CI log line
 
-### 8. Document the desktop runtime matrix — ⏳ pending
+### 8. Document the desktop runtime matrix — ✅ done
 
 A user cannot currently tell what a fresh machine needs; the answer lives only in
 `tools/scripts/build-desktop-engine.mjs`.
 
-- [ ] README: what the desktop needs from the OS (WebView2, UCRT, VC++ unless item 6 is fixed) versus what
-      it never needs (Node, npm, a database server, a build toolchain)
-- [ ] State the footprint honestly — ~159 MB installed (87 MB embedded Node runtime + 72 MB engine
-      bundle), 38.8 MB installer (`Selene_0.6.6_x64-setup.exe`; the MSI builds to 59.5 MB) — and that the
-      engine version is welded to the app version
-- [ ] Explain the two deployment targets: Cloud Run (web, Android, `engine:"hosted"`) and the bundled
+- [x] README: what the desktop needs from the OS (WebView2, UCRT, VC++ — now bundled — plus the fact that
+      the loader needs *nothing*: no Node, npm, database server or build toolchain) — new
+      *What a desktop install assumes about the host* section
+- [x] State the footprint honestly — ~159 MB installed (87 MB embedded Node runtime + 72 MB engine
+      bundle), 38.8 MB installer (`Selene_0.6.6_x64-setup.exe`; the MSI built to 59.5 MB and is no longer
+      produced) — and that the engine version is welded to the app version
+- [x] Explain the two deployment targets: Cloud Run (web, Android, `engine:"hosted"`) and the bundled
       engine (desktop, `engine:"local-desktop"`), both produced from the same `next build`
 
 ---
