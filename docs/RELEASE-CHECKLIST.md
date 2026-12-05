@@ -11,7 +11,9 @@ document IDs you created). A CI log line is not evidence for these steps.
 ## 0. Before tagging
 
 - [ ] `npm ci` (clean tree, no stale `node_modules`)
-- [ ] `npm test` — type-check, lint, `verify:paths` (6/6 database-path checks), 26/26 samples
+- [ ] `npm test` — type-check, lint, `verify:paths` (6/6 database-path checks), `verify:nsis` (7/7
+      installer-hook checks, including a makensis compile of `src-tauri/nsis/selene-hooks.nsh`), 26/26
+      samples
 - [ ] `node tools/scripts/version-sync.js` and a `CHANGELOG.md` entry for the version being tagged
 - [ ] `node tools/scripts/build-desktop-engine.mjs` produces `src-tauri/binaries/selene-engine-*.exe`
       and `src-tauri/engine/`, and `src-tauri/engine/server.js` exists
@@ -31,6 +33,11 @@ Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017
       `bundle.windows.webviewInstallMode` to `offlineInstaller` for a fully offline image, +~127 MB).
 - [ ] The window opens without a missing-DLL dialog. `selene-engine.exe` binds `127.0.0.1:4820`, and
       `GET http://127.0.0.1:4820/api/health` reports `"engine":"local-desktop"`.
+- [ ] `vcruntime140.dll` exists next to the engine **and** next to the addon that imports it:
+      `Selene\engine\vcruntime140.dll` and
+      `Selene\engine\node_modules\@libsql\win32-x64-msvc\vcruntime140.dll`
+      (`src-tauri/nsis/selene-hooks.nsh`, item 6). The install-root copy alone is not enough — the
+      loader the sidecar uses never searches the application directory.
 - [ ] Create a document (`smoke-<date>`); it saves and re-opens after an app restart.
 - [ ] `%APPDATA%\app.selene.desktop\data\selene.db` exists, and **nothing** was created under
       `C:\Program Files\Selene\engine\data` (v0.7.0 item 4 — this is the assertion `npm run verify:paths`

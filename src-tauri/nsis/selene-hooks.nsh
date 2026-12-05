@@ -44,3 +44,72 @@
   !insertmacro SeleneRemoveStaleMsiRoot HKLM "Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall" selene_msi_hklm32
   !insertmacro SeleneRemoveStaleMsiRoot HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall" selene_msi_hkcu
 !macroend
+
+; ---------------------------------------------------------------------------
+; Stage the Visual C++ runtime where the engine's native modules look for it
+; (docs/ROADMAP.md, v0.7.0 item 6).
+;
+; `bundle.windows.bundleVCRuntime: true` ships the MSVC runtime DLLs, but the
+; bundler installs them as resources next to the main binary, i.e. in $INSTDIR.
+; The only module in the payload that imports one of them is
+;   $INSTDIR\engine\node_modules\@libsql\win32-x64-msvc\index.node
+;   -> VCRUNTIME140.dll
+; and it is loaded by the Node sidecar through libuv, which calls
+;   LoadLibraryExW(<absolute path>, NULL, LOAD_WITH_ALTERED_SEARCH_PATH)
+; (libuv src/win/dl.c). Measured on Windows 11 with that exact flag and an
+; absolute path (MinGW probe: plugin.dll importing dep.dll): the loader searches
+; the *loaded module's* directory, the system directories and the process
+; working directory — but not the application directory. The copies in $INSTDIR
+; are therefore invisible to the addon, and a host without a machine-wide
+; redistributable would fail to load libsql (and with it /api/documents*).
+;
+; So stage two more copies: the engine directory, which is the sidecar's working
+; directory (spawn_engine sets current_dir, src-tauri/src/lib.rs), and the
+; addon's own directory. Copying files needs no elevation, unlike running
+; VC_redist.x64.exe (~25 MB, machine-wide, UAC) — this installer is per-user by
+; default, where that would fail silently. CopyFiles is a no-op when the source
+; glob matches nothing, so a build without bundleVCRuntime is unaffected.
+;
+; Runs from NSIS_HOOK_POSTINSTALL, after the resources above have been extracted.
+!macro SeleneStageCrt TARGETDIR
+  CopyFiles /SILENT "$INSTDIR\vcruntime140*.dll" "${TARGETDIR}"
+  CopyFiles /SILENT "$INSTDIR\msvcp140*.dll" "${TARGETDIR}"
+  CopyFiles /SILENT "$INSTDIR\concrt140.dll" "${TARGETDIR}"
+  CopyFiles /SILENT "$INSTDIR\vccorlib140.dll" "${TARGETDIR}"
+!macroend
+
+!macro NSIS_HOOK_POSTINSTALL
+  ClearErrors
+  StrCpy $R7 "$INSTDIR\engine"
+  IfFileExists "$R7\server.js" 0 selene_crt_done
+  DetailPrint "Selene: staging the Visual C++ runtime next to the engine..."
+  !insertmacro SeleneStageCrt "$R7"
+
+  StrCpy $R8 "$R7\node_modules\@libsql\win32-x64-msvc"
+  IfFileExists "$R8\index.node" 0 selene_crt_done
+  DetailPrint "Selene: staging the Visual C++ runtime next to the libsql addon..."
+  !insertmacro SeleneStageCrt "$R8"
+
+  selene_crt_done:
+  ClearErrors
+!macroend
+
+; Symmetric cleanup for the staged runtime above. Those copies are not part of
+; Tauri's resource list, so the uninstaller's per-file `Delete` pass and its
+; `RMDir` of the resource directories would leave them behind — and the install
+; directory would survive an uninstall. Runs before those deletions
+; (NSIS_HOOK_PREUNINSTALL), so the directories are empty by the time the
+; template removes them.
+!macro SeleneUnstageCrt TARGETDIR
+  Delete "${TARGETDIR}\vcruntime140*.dll"
+  Delete "${TARGETDIR}\msvcp140*.dll"
+  Delete "${TARGETDIR}\concrt140.dll"
+  Delete "${TARGETDIR}\vccorlib140.dll"
+!macroend
+
+!macro NSIS_HOOK_PREUNINSTALL
+  ClearErrors
+  !insertmacro SeleneUnstageCrt "$INSTDIR\engine"
+  !insertmacro SeleneUnstageCrt "$INSTDIR\engine\node_modules\@libsql\win32-x64-msvc"
+  ClearErrors
+!macroend

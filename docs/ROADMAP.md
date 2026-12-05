@@ -135,7 +135,7 @@ a console sidecar and never touches WebView2.
 - [ ] Confirm an offline install launches and reaches `/api/health` on a WebView2-free Win10 image —
       `docs/RELEASE-CHECKLIST.md` §1 step 1
 
-### 6. The `@libsql` native module assumes `vcruntime140.dll` exists — 🛠 bundled, clean-image load still to confirm
+### 6. The `@libsql` native module assumes `vcruntime140.dll` exists — 🛠 bundled and staged, clean-image load still to confirm
 
 Verified 2026-12-04 against the installed payload. Exactly two native modules ship
 (`engine\node_modules\**\*.node`) and both were load-tested with the bundled runtime
@@ -154,11 +154,27 @@ runtime, so a pristine image with no redistributable installed would fail to loa
 with it `/api/documents*` and `/api/share*` (`/api/health` keeps reporting `ok`, because it touches no
 native code and gated routes 401 in middleware before the handler's imports resolve).
 
-- [x] Ship the redistributable DLLs app-local beside the sidecar (the loader searches the loading
-      module's directory first) or link libsql statically — `bundle.windows.bundleVCRuntime: true` in
-      `src-tauri/tauri.conf.json`, which is exactly Tauri's supported form of "app-local": the MSVC
-      runtime DLLs are copied next to the app/sidecar binaries and installed with them, so
-      `@libsql\win32-x64-msvc` no longer depends on a machine-wide redistributable
+- [x] Ship the redistributable DLLs app-local — `bundle.windows.bundleVCRuntime: true` in
+      `src-tauri/tauri.conf.json`
+- [x] …and put them where the addon's loader actually looks. Measured 2026-12-05 through the pinned
+      bundler source (`tauri-cli-v2.12.3`): those DLLs are added as *resources*, so they land in the
+      install root (`$INSTDIR`), while `index.node` is loaded from
+      `$INSTDIR\engine\node_modules\@libsql\win32-x64-msvc` by libuv, which calls
+      `LoadLibraryExW(<absolute path>, NULL, LOAD_WITH_ALTERED_SEARCH_PATH)`. A MinGW probe reproducing
+      those two calls shows the loader searching the loaded module's directory, the system directories
+      and the process working directory — **never the application directory** — so the install-root
+      copies alone would not have covered a VC++-free host. `NSIS_HOOK_POSTINSTALL` in
+      `src-tauri/nsis/selene-hooks.nsh` therefore stages the same files next to the engine (the
+      sidecar's working directory) and next to `index.node`. Verified by compiling the hook with
+      makensis 3.13 and running it in a silent setup: both directories receive the DLLs,
+      `WebView2Loader.dll` is left alone, and a payload without `engine\` copies nothing.
+      `NSIS_HOOK_PREUNINSTALL` removes those copies again — they are not part of Tauri's resource list,
+      so without it the uninstaller leaves 12 files behind and the install directory survives
+      (measured both ways). `npm run verify:nsis` keeps the wiring and the compilation honest
+- [x] Rejected the alternative — running `VC_redist.x64.exe` from the setup: ~25 MB instead of ~2 MB,
+      a machine-wide mutation, and it needs elevation although the installer defaults to a per-user
+      install (`currentUser`), where it fails silently on a locked-down or offline machine — for one
+      178 KB DLL that app-local deployment already covers
 - [ ] Assert it on a Windows Sandbox / clean Win10 image with no VC++ redistributable installed —
       `docs/RELEASE-CHECKLIST.md` §1 (pre-flight checks `System32\vcruntime140.dll` is absent, then
       requires a document save, which is the first code path that loads libsql)

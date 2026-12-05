@@ -12,6 +12,9 @@ tools/
 ├── README.md                          # Comprehensive tooling & automation guide
 └── scripts/
     ├── version-sync.js                # Universal multi-target version synchronizer
+    ├── validate-samples.mjs           # 26/26 sample corpus validator
+    ├── verify-desktop-paths.mjs       # Desktop database-path checks (v0.7.0 item 4)
+    ├── verify-nsis-hooks.mjs          # Installer-hook wiring + makensis compile (items 3, 6)
     ├── build/
     │   ├── build.ps1                  # Production build & quality sanity suite (PowerShell)
     │   └── build.sh                   # Production build & quality sanity suite (Bash)
@@ -163,3 +166,25 @@ Verifies Node.js (v18+) and npm, checks for port occupancy (reporting process ID
 # Linux / macOS / WSL
 ./tools/scripts/run/run.sh -p 3000
 ```
+
+---
+
+## ✅ 6. Offline Verification Suites
+
+Three checks run inside `npm test`; none of them needs a packaged build, a database server or a browser.
+
+| Script | Proves | Evidence |
+| --- | --- | --- |
+| `verify-desktop-paths.mjs` | the desktop database lives in the Selene data directory, never in the install tree, and a 0.6.x `engine\data\selene.db` is migrated out of it (v0.7.0 item 4) | 6/6 checks, `src/db/database-path.ts` bundled with esbuild |
+| `verify-nsis-hooks.mjs` | `bundle.windows.nsis.installerHooks` → `nsis/selene-hooks.nsh` → the hook macros; the setup still stages the VC++ runtime next to the engine and the `@libsql` addon and removes those copies again on uninstall; `bundleVCRuntime` stays on; Windows stays NSIS-only (items 3, 6) | 7/7 checks, plus a `makensis` compile of the hook file inside a minimal harness (skipped with a notice when no compiler is installed) |
+| `validate-samples.mjs` | the sample corpus parses and type-checks | 26/26 samples |
+
+```bash
+npm run verify:paths   # database durability
+npm run verify:nsis    # installer hooks (uses NSIS_PATH, %LOCALAPPDATA%\tauri\NSIS or PATH)
+npm run validate:samples
+```
+
+The steps that need a real installer — install, save, upgrade over an older build, uninstall — live in
+`docs/RELEASE-CHECKLIST.md` and are run by hand on a clean image.
+
