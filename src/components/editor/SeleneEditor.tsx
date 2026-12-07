@@ -260,17 +260,14 @@ export function SeleneEditor() {
   const [isMeshModalOpen, setIsMeshModalOpen] = useState(false);
   const [isLyreModalOpen, setIsLyreModalOpen] = useState(false);
 
-  // Fetch License Status from Registry Authority on mount (with retry + offline fallback)
+  // Fetch License Status from Registry Authority on mount, retrying until verified
+  // (editor remains usable while verification completes, never masking failure with a fake offline HWID).
   useEffect(() => {
     let cancelled = false;
+    let attempt = 0;
 
     async function fetchLicense() {
-      const delays = [0, 800, 1800, 3000];
-      for (const delay of delays) {
-        if (cancelled) return;
-        if (delay > 0) {
-          await new Promise((resolve) => setTimeout(resolve, delay));
-        }
+      while (!cancelled) {
         try {
           const res = await apiFetch("/api/license/status", {
             signal: AbortSignal.timeout(5000),
@@ -289,26 +286,12 @@ export function SeleneEditor() {
             return;
           }
         } catch (err) {
-          console.warn("License status fetch attempt failed:", err);
+          console.warn("License status verification retrying:", err);
         }
-      }
 
-      if (!cancelled) {
-        setLicenseStatus((prev) =>
-          prev ?? {
-            type: "TRIAL",
-            key: "TRIAL-OFFLINE",
-            maskedKey: "TRIAL-••••-••••",
-            username: "Evaluation User",
-            status: "trial",
-            daysRemaining: 60,
-            expiresAt: null,
-            hwid: "HWID-LOCAL-OFFLINE",
-            machineName: "local",
-            isLocked: false,
-            message: "Offline evaluation mode active (license service unreachable).",
-          }
-        );
+        const backoffMs = Math.min(15000, 1000 * Math.pow(2, Math.min(attempt, 4)));
+        attempt++;
+        await new Promise((resolve) => setTimeout(resolve, backoffMs));
       }
     }
 

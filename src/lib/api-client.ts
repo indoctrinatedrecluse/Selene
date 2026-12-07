@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { SELENE_APP_ID } from "./security/attestation";
 
 let cachedTauriClientSecret: string | null = null;
@@ -10,17 +11,10 @@ async function resolveClientSecret(): Promise<string> {
 
   if (typeof window !== "undefined" && detectClientEnvironment() === "desktop-tauri") {
     try {
-      const tauri = (
-        window as unknown as {
-          __TAURI_INTERNALS__?: { invoke: <T>(cmd: string) => Promise<T> };
-        }
-      ).__TAURI_INTERNALS__;
-      if (tauri?.invoke) {
-        const secret = await tauri.invoke<string>("get_engine_secret");
-        if (secret) {
-          cachedTauriClientSecret = secret;
-          return secret;
-        }
+      const secret = await invoke<string>("get_engine_secret");
+      if (secret) {
+        cachedTauriClientSecret = secret;
+        return secret;
       }
     } catch {
       // Fall through if Tauri IPC is unavailable
@@ -93,6 +87,9 @@ async function computeSignature(
   secret?: string
 ): Promise<string> {
   const effectiveSecret = secret ?? (await resolveClientSecret());
+  if (!effectiveSecret) {
+    return "";
+  }
   const normalizedMethod = method.toUpperCase();
   const raw = `${SELENE_APP_ID}:${normalizedMethod}:${pathname}:${timestamp}:${hwid}`;
 
@@ -163,7 +160,9 @@ export async function apiFetch(input: string | URL | Request, init: RequestInit 
   headers.set("x-selene-client", clientType);
   headers.set("x-selene-timestamp", timestamp);
   headers.set("x-selene-hwid", hwid);
-  headers.set("x-selene-signature", signature);
+  if (signature) {
+    headers.set("x-selene-signature", signature);
+  }
 
   if (licenseToken) {
     headers.set("x-selene-license-token", licenseToken);
