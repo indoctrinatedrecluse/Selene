@@ -1,4 +1,5 @@
 import os from "os";
+import path from "path";
 import crypto from "crypto";
 import { execFile } from "child_process";
 import { promisify } from "util";
@@ -18,10 +19,11 @@ export async function getHardwareFingerprint(): Promise<string> {
   let machineGuid = "";
 
   if (isWindows) {
+    const regExe = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "reg.exe");
     try {
       const { stdout } = await execFileAsync(
-        "reg.exe",
-        ["query", "HKLM\\SOFTWARE\\Microsoft\\Cryptography", "/v", "MachineGuid"],
+        regExe,
+        ["query", "HKLM\\SOFTWARE\\Microsoft\\Cryptography", "/v", "MachineGuid", "/reg:64"],
         { timeout: REG_TIMEOUT_MS, windowsHide: true }
       );
       const match = stdout.match(/MachineGuid\s+REG_SZ\s+([A-Fa-f0-9-]+)/i);
@@ -29,20 +31,33 @@ export async function getHardwareFingerprint(): Promise<string> {
         machineGuid = match[1].trim();
       }
     } catch {
-      // Fallback
+      // Fallback to OS attributes if registry query fails or times out
     }
   }
 
-  const hostname = os.hostname();
-  const platform = os.platform();
-  const arch = os.arch();
-  const cpus = os.cpus();
-  const cpuModel = cpus && cpus.length > 0 ? cpus[0].model : "unknown-cpu";
+  let hostname = "unknown-host";
+  let platform: string = process.platform;
+  let arch: string = process.arch;
+  let cpuModel = "unknown-cpu";
+  try {
+    hostname = os.hostname() || hostname;
+    platform = os.platform() || platform;
+    arch = os.arch() || arch;
+    const cpus = os.cpus();
+    if (cpus && cpus.length > 0 && cpus[0]?.model) {
+      cpuModel = cpus[0].model;
+    }
+  } catch {
+    // Fallback for restricted environments
+  }
 
   const raw = `${machineGuid}|${hostname}|${platform}|${arch}|${cpuModel}`;
   const hash = crypto.createHash("sha256").update(raw).digest("hex").toUpperCase();
 
   // Format as HWID-XXXX-XXXX-XXXX-XXXX (24 characters total)
-  cachedHwid = `HWID-${hash.slice(0, 4)}-${hash.slice(4, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}`;
-  return cachedHwid;
+  const hwid = `HWID-${hash.slice(0, 4)}-${hash.slice(4, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}`;
+  if (!isWindows || machineGuid.length > 0) {
+    cachedHwid = hwid;
+  }
+  return hwid;
 }
