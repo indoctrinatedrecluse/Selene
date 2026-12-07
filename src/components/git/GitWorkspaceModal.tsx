@@ -18,6 +18,7 @@ import { GitActionsPanel } from "./GitActionsPanel";
 import { GitCommandPanel } from "./GitCommandPanel";
 import { branchColor, createGitTag, formatGitTime } from "@/lib/git/graph";
 import { useGitActions, useGitGraph } from "@/lib/git/useGit";
+import { APP_VERSION_TAG } from "@/lib/version";
 
 type GitTab = "graph" | "branches" | "actions" | "commands";
 
@@ -204,7 +205,7 @@ export function GitWorkspaceModal({ isOpen, onClose, documents = [] }: GitWorksp
                         <input
                           value={tagDraft}
                           onChange={(event) => setTagDraft(event.target.value)}
-                          placeholder="v0.6.5"
+                          placeholder={APP_VERSION_TAG}
                           className="min-w-0 flex-1 rounded border border-slate-800 bg-slate-950/70 px-1.5 py-0.5 font-mono text-[10.5px] text-slate-200 placeholder:text-slate-600 focus:border-amber-500/60 focus:outline-none"
                         />
                         <button

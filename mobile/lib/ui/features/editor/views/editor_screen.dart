@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:selene_mobile/data/repositories/document_repository.dart';
+import 'package:selene_mobile/data/selene_version.dart';
 import 'package:selene_mobile/data/services/license_service.dart';
 import 'package:selene_mobile/data/services/key_vault_service.dart';
 import 'package:selene_mobile/data/services/update_service.dart';
@@ -1373,7 +1374,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                     const SizedBox(width: 8),
                     const Expanded(
                       child: Text(
-                        'Selene v0.6.7 • Titan Edition',
+                        'Selene $seleneAppVersionTag • $seleneEdition',
                         style: TextStyle(color: SeleneTheme.textMuted, fontSize: 11),
                       ),
                     ),

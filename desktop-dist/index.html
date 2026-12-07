@@ -209,6 +209,8 @@
     let attempts = 0;
     const maxQuietAttempts = 30;
 
+    const APP_VERSION = "0.6.7";
+
     async function probe(url) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 1500);
@@ -219,9 +221,15 @@
           signal: controller.signal,
           headers: { "Accept": "application/json" }
         });
-        return res.ok || res.status === 200 || res.status === 304;
+        if (!res.ok && res.status !== 304) return null;
+        try {
+          const data = await res.json();
+          return data?.version || APP_VERSION;
+        } catch {
+          return APP_VERSION;
+        }
       } catch {
-        return false;
+        return null;
       } finally {
         clearTimeout(timer);
       }
@@ -238,9 +246,10 @@
         ? "Lighting the lantern…"
         : "Trying the long way round…";
 
-      if (await probe(target)) {
+      const version = await probe(target);
+      if (version) {
         statusEl.textContent = "Ready — opening the canvas…";
-        window.location.replace(target);
+        window.location.replace(target + "/?v=" + encodeURIComponent(version));
         return;
       }
 
