@@ -88,11 +88,13 @@ check("tauri.windows.conf.json keeps Windows on the NSIS target only", () => {
   return 'targets: ["nsis"]';
 });
 
-check("hooks define the pre-install MSI cleanup and the post-install CRT staging", () => {
+check("hooks define process termination, pre-install MSI cleanup, and post-install CRT staging", () => {
   assert.match(hooks, /!macro NSIS_HOOK_PREINSTALL/, "NSIS_HOOK_PREINSTALL is missing");
   assert.match(hooks, /!macro NSIS_HOOK_POSTINSTALL/, "NSIS_HOOK_POSTINSTALL is missing");
+  assert.match(hooks, /taskkill\.exe"?\s*\/F\s+\/T\s+\/IM\s+selene-engine\.exe/i, "pre-install must stop selene-engine.exe");
+  assert.match(hooks, /taskkill\.exe"?\s*\/F\s+\/T\s+\/IM\s+selene-desktop\.exe/i, "pre-install must stop selene-desktop.exe");
   assert.match(hooks, /msiexec\.exe"?\s*\/X\$R8/, "the MSI cleanup no longer uninstalls the stale product");
-  return "both macros present";
+  return "process stop + both macros present";
 });
 
 check("post-install stages vcruntime140/msvcp140 next to the engine and the @libsql addon", () => {

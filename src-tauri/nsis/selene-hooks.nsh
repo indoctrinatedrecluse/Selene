@@ -38,7 +38,16 @@
   ${LOOPLABEL}_done:
 !macroend
 
+!macro SeleneStopRunningProcesses
+  DetailPrint "Selene: stopping any running Selene processes..."
+  ExecWait '"$SYSDIR\taskkill.exe" /F /T /IM selene-engine.exe' $R6
+  ExecWait '"$SYSDIR\taskkill.exe" /F /T /IM selene-engine-x86_64-pc-windows-msvc.exe' $R6
+  ExecWait '"$SYSDIR\taskkill.exe" /F /T /IM selene-desktop.exe' $R6
+  Sleep 500
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
+  !insertmacro SeleneStopRunningProcesses
   DetailPrint "Selene: checking for a legacy MSI installation..."
   !insertmacro SeleneRemoveStaleMsiRoot HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall" selene_msi_hklm64
   !insertmacro SeleneRemoveStaleMsiRoot HKLM "Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall" selene_msi_hklm32
@@ -108,6 +117,7 @@
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  !insertmacro SeleneStopRunningProcesses
   ClearErrors
   !insertmacro SeleneUnstageCrt "$INSTDIR\engine"
   !insertmacro SeleneUnstageCrt "$INSTDIR\engine\node_modules\@libsql\win32-x64-msvc"

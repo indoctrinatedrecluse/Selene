@@ -51,6 +51,16 @@ fn engine_path(path: &Path) -> String {
 /// be terminated deterministically when the window closes.
 struct EngineHandle(Mutex<Option<CommandChild>>);
 
+impl Drop for EngineHandle {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.0.lock() {
+            if let Some(child) = guard.take() {
+                let _ = child.kill();
+            }
+        }
+    }
+}
+
 /// Per-launch attestation secret shared only between the Tauri WebView and the
 /// local loopback engine.
 struct EngineAttestationSecret(String);

@@ -8,6 +8,7 @@ Welcome to the official native release of **Selene — The Hypermodern Technical
 - **Read-only `Program Files` compatibility** — disabled Next.js image optimization disk writes (`images.unoptimized: true`) and routed engine temp directories to `%APPDATA%\app.selene.desktop\data\cache`.
 - **Android in-app APK installer** — `HermesUpdateSheet` now downloads release APKs in-app with a progress bar and launches Android's package installer via `FileProvider` + `REQUEST_INSTALL_PACKAGES`.
 - **Antigravity quota interception fix** — multi-chunk quota notices within the first 400 characters are now reliably converted into structured error cards.
+- **Installer process cleanup & local engine upgrade parity** — the Windows NSIS installer now terminates all running Selene processes (`selene-engine.exe`, `selene-desktop.exe`) before upgrading or uninstalling so the bundled local engine cleanly updates to `v0.6.7` without file-lock conflicts.
 
 ### 📦 Included Distributions
 - **Windows**: NSIS `.exe` setup (the MSI installer was retired in v0.7.0 — installing the setup over an old MSI install now removes the stale product, so *Apps & features* keeps a single row)

@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Read-only `Program Files` engine compatibility**: Configured `images: { unoptimized: true }` in `next.config.ts` and routed `TMP`/`TEMP`/`TMPDIR` to `%APPDATA%\app.selene.desktop\data\cache` in `src-tauri/src/lib.rs` so the bundled engine never writes to `$INSTDIR\engine`.
 - **Android in-app APK installer**: Added `REQUEST_INSTALL_PACKAGES` and `FileProvider` configuration (`AndroidManifest.xml`, `res/xml/file_paths.xml`), native `MainActivity.kt` package-installer bridge (`app.selene.mobile/updater`), and streaming APK download with a live progress bar in `UpdateService` and `HermesUpdateSheet`.
 - **Antigravity quota-banner interception (`src/app/api/antigravity/chat/route.ts`)**: Fixed early text inspection so quota notices split across multiple chunks within the first 400 characters are still intercepted and converted into structured error cards.
+- **Installer process termination & local engine upgrade parity (`src-tauri/nsis/selene-hooks.nsh`, `src-tauri/src/lib.rs`)**: `NSIS_HOOK_PREINSTALL` and `NSIS_HOOK_PREUNINSTALL` now terminate all running Selene processes (`selene-engine.exe`, `selene-engine-x86_64-pc-windows-msvc.exe`, `selene-desktop.exe`) before laying down or removing files, preventing `selene-engine.exe` from blocking updates or leaving a stale `v0.6.6` engine running on port `4820`. Added `Drop` cleanup on `EngineHandle` and refreshed the bundled local engine build to `v0.6.7`.
 
 ---
 
