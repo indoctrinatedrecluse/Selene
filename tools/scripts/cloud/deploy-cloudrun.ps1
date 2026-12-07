@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Selene Automated Production Google Cloud Run Deployment Script (PowerShell)
 .DESCRIPTION
@@ -42,6 +42,7 @@ param(
     [string]$Region = "us-central1",
     [string]$ServiceName = "selene",
     [string]$BackendSecret,
+    [string]$LicenseSecret,
     [string]$DatabaseUrl,
     [string]$DatabaseToken,
     [int]$Cpu = 1,
@@ -63,7 +64,7 @@ $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ProjectRoot = (Resolve-Path (Join-Path $ScriptDir "..\..\..")).Path
 
 $PkgPath = Join-Path $ProjectRoot "package.json"
-$AppVersion = "0.6.6"
+$AppVersion = "0.6.7"
 if (Test-Path $PkgPath) {
     try {
         $pkgJson = Get-Content $PkgPath -Raw | ConvertFrom-Json
@@ -195,13 +196,36 @@ $envList = @(
     "LICENSOR_SERVER_URL=https://licensor-h5zdysrkqa-uc.a.run.app"
 )
 
-if ($BackendSecret) {
-    $maskedSecret = if ($BackendSecret.Length -gt 6) { $BackendSecret.Substring(0, 3) + "..." + $BackendSecret.Substring($BackendSecret.Length - 3) } else { "***" }
-    Write-Info -Msg "Injecting Custom Backend Secret: $maskedSecret"
-    $envList += "SELENE_BACKEND_SECRET=$BackendSecret"
-} else {
-    Write-Info -Msg "Using built-in Cryptographic Attestation Secret"
+if (-not $BackendSecret) {
+    $BackendSecret = $env:SELENE_BACKEND_SECRET
 }
+if (-not $BackendSecret) {
+    $bytes = New-Object byte[] 32
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    $rng.GetBytes($bytes)
+    $rng.Dispose()
+    $BackendSecret = ([System.BitConverter]::ToString($bytes) -replace '-', '').ToLower()
+    Write-WarnMsg -Msg "No -BackendSecret / SELENE_BACKEND_SECRET supplied — generated a fresh 256-bit attestation secret for this deployment."
+} else {
+    $maskedSecret = if ($BackendSecret.Length -gt 6) { $BackendSecret.Substring(0, 3) + "..." + $BackendSecret.Substring($BackendSecret.Length - 3) } else { "***" }
+    Write-Info -Msg "Injecting Backend Attestation Secret: $maskedSecret"
+}
+$envList += "SELENE_BACKEND_SECRET=$BackendSecret"
+
+if (-not $LicenseSecret) {
+    $LicenseSecret = $env:SELENE_LICENSE_SECRET
+}
+if (-not $LicenseSecret) {
+    $bytes = New-Object byte[] 32
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    $rng.GetBytes($bytes)
+    $rng.Dispose()
+    $LicenseSecret = ([System.BitConverter]::ToString($bytes) -replace '-', '').ToLower()
+    Write-WarnMsg -Msg "No -LicenseSecret / SELENE_LICENSE_SECRET supplied — generated a fresh 256-bit license signing secret for this deployment."
+} else {
+    Write-Info -Msg "Injecting Dedicated Server License Secret [MASKED]"
+}
+$envList += "SELENE_LICENSE_SECRET=$LicenseSecret"
 
 if ($DatabaseUrl) {
     Write-Info -Msg "Configuring Remote LibSQL Database: $DatabaseUrl"
@@ -223,9 +247,10 @@ Write-Success -Msg "Configured $($envList.Count) production environment variable
 # ------------------------------------------------------------------------------
 Write-StepHeader -Step "4/5" -Title "Compiling Container via Cloud Build and Deploying"
 
+$imageTag = "${Region}-docker.pkg.dev/${ProjectID}/cloud-run-source-deploy/${ServiceName}:v${AppVersion}"
 $deployArgs = @(
     "run", "deploy", $ServiceName,
-    "--source", ".",
+    "--image", $imageTag,
     "--project", $ProjectID,
     "--region", $Region,
     "--platform", "managed",
@@ -239,24 +264,46 @@ $deployArgs = @(
 )
 
 if ($DryRun) {
-    Write-WarnMsg -Msg "DRY-RUN: Command that would be executed:"
+    Write-WarnMsg -Msg "DRY-RUN: Commands that would be executed:"
+    Write-Host "  gcloud builds submit . --project $ProjectID --config <temp-cloudbuild.yaml> -> $imageTag" -ForegroundColor DarkGray
     Write-Host "  gcloud $($deployArgs -join ' ')" -ForegroundColor DarkGray
     Write-Success -Msg "Dry-run check completed successfully. Exiting."
     exit 0
 }
 
 Write-Info -Msg "Submitting build context to Google Cloud Build..."
-Write-Info -Msg "Google Cloud Build will parse Dockerfile and compile Next.js standalone image."
+Write-Info -Msg "Google Cloud Build will parse Dockerfile and compile Next.js standalone image ($imageTag)."
 Write-Info -Msg "Estimated execution time: 2-3 minutes..."
+
+$cloudBuildYaml = Join-Path $env:TEMP "selene-cloudbuild-$PID.yaml"
+@(
+    "steps:"
+    "- name: 'gcr.io/cloud-builders/docker'"
+    "  args:"
+    "  - 'build'"
+    "  - '--build-arg'"
+    "  - 'NEXT_PUBLIC_SELENE_CLIENT_SECRET=$BackendSecret'"
+    "  - '-t'"
+    "  - '$imageTag'"
+    "  - '.'"
+    "images:"
+    "- '$imageTag'"
+) | Set-Content -Path $cloudBuildYaml -Encoding UTF8
 
 $deployTimer = [System.Diagnostics.Stopwatch]::StartNew()
 Push-Location $ProjectRoot
 try {
+    & gcloud builds submit . --project $ProjectID --config $cloudBuildYaml
+    if ($LASTEXITCODE -ne 0) {
+        Write-Fail -Msg "Google Cloud Build failed. Check Cloud Build logs in GCP Console."
+    }
+
     & gcloud @deployArgs
     if ($LASTEXITCODE -ne 0) {
         Write-Fail -Msg "Google Cloud Run deployment failed. Check Cloud Build logs in GCP Console."
     }
 } finally {
+    Remove-Item -Path $cloudBuildYaml -Force -ErrorAction SilentlyContinue
     Pop-Location
 }
 $deployTimer.Stop()

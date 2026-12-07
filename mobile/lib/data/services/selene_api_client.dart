@@ -12,7 +12,7 @@ class SeleneApiClient {
 
   SeleneApiClient({
     this.baseUrl = 'https://selene-h5zdysrkqa-uc.a.run.app',
-    this.sharedSecret = 'selene_titan_celestial_secret_auth_key_2026_abmitra',
+    this.sharedSecret = const String.fromEnvironment('SELENE_CLIENT_SECRET'),
     this.deviceHwid = 'mobile-android-client',
     this.licenseService,
   });

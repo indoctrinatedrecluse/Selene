@@ -92,26 +92,21 @@ export async function POST(req: NextRequest) {
     let outputChars = 0;
     const failures: string[] = [];
     const quotaNotices: string[] = [];
-    let meaningfulOutput = false;
     let earlyText = "";
 
     const forward = (event: ChatStreamEvent) => {
       if (event.type === "text") {
         // Convert early quota banners into a structured, actionable error card.
-        if (!meaningfulOutput) {
+        if (outputChars < 400) {
           earlyText = `${earlyText}${event.delta}`.slice(-400);
           if (QUOTA_NOTICE_PATTERN.test(earlyText)) {
-            quotaNotices.push(event.delta.trim());
+            quotaNotices.push(earlyText.trim());
             return;
           }
         }
-        if (event.delta.trim()) meaningfulOutput = true;
         outputChars += event.delta.length;
         emit(event);
         return;
-      }
-      if (event.type === "tool-call" || event.type === "tool-result") {
-        meaningfulOutput = true;
       }
       if (event.type === "error") {
         failures.push(event.message);

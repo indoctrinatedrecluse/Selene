@@ -3,10 +3,11 @@
 Welcome to the official native release of **Selene — The Hypermodern Technical Document & Code Canvas**.
 
 ### 🛠️ What changed in this release
-- **The local engine actually starts** — bundled paths are handed to Node in plain DOS form, so the desktop shell serves licensing, the encrypted key vault and diagnostics from your own machine instead of quietly falling back to the hosted engine.
-- **Updates work again** — the release-metadata endpoint is now reachable from the client, so the updater reports the real version instead of `401`.
-- **No phantom installs** — the in-place *Install now* button only appears when a signed build is actually pending; otherwise the modal says you are current.
-- **Calmer start-up copy** — the splash and boot screens speak in plain, friendly lines instead of engine internals.
+- **Fail-closed server secrets & isolated license signing** — removed the hardcoded attestation fallback, moved license token signing to a dedicated server-only `SELENE_LICENSE_SECRET`, and switched desktop local-engine attestation to ephemeral per-launch secrets over Tauri IPC.
+- **Per-license & per-IP AI rate limiting** — added sliding-window rate limiting on `/api/ai/*` routes with standard `429` + `Retry-After` headers.
+- **Read-only `Program Files` compatibility** — disabled Next.js image optimization disk writes (`images.unoptimized: true`) and routed engine temp directories to `%APPDATA%\app.selene.desktop\data\cache`.
+- **Android in-app APK installer** — `HermesUpdateSheet` now downloads release APKs in-app with a progress bar and launches Android's package installer via `FileProvider` + `REQUEST_INSTALL_PACKAGES`.
+- **Antigravity quota interception fix** — multi-chunk quota notices within the first 400 characters are now reliably converted into structured error cards.
 
 ### 📦 Included Distributions
 - **Windows**: NSIS `.exe` setup (the MSI installer was retired in v0.7.0 — installing the setup over an old MSI install now removes the stale product, so *Apps & features* keeps a single row)

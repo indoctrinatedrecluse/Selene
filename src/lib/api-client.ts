@@ -1,9 +1,33 @@
 import { SELENE_APP_ID } from "./security/attestation";
 
-const DEFAULT_SECRET = "selene_titan_celestial_secret_auth_key_2026_abmitra";
+let cachedTauriClientSecret: string | null = null;
 
-function getClientSecret(): string {
-  return process.env.NEXT_PUBLIC_SELENE_CLIENT_SECRET || DEFAULT_SECRET;
+async function resolveClientSecret(): Promise<string> {
+  const envSecret = process.env.NEXT_PUBLIC_SELENE_CLIENT_SECRET?.trim();
+  if (envSecret) return envSecret;
+
+  if (cachedTauriClientSecret) return cachedTauriClientSecret;
+
+  if (typeof window !== "undefined" && detectClientEnvironment() === "desktop-tauri") {
+    try {
+      const tauri = (
+        window as unknown as {
+          __TAURI_INTERNALS__?: { invoke: <T>(cmd: string) => Promise<T> };
+        }
+      ).__TAURI_INTERNALS__;
+      if (tauri?.invoke) {
+        const secret = await tauri.invoke<string>("get_engine_secret");
+        if (secret) {
+          cachedTauriClientSecret = secret;
+          return secret;
+        }
+      }
+    } catch {
+      // Fall through if Tauri IPC is unavailable
+    }
+  }
+
+  return "";
 }
 
 // In-memory token cache
@@ -66,8 +90,9 @@ async function computeSignature(
   pathname: string,
   timestamp: string,
   hwid: string,
-  secret: string = getClientSecret()
+  secret?: string
 ): Promise<string> {
+  const effectiveSecret = secret ?? (await resolveClientSecret());
   const normalizedMethod = method.toUpperCase();
   const raw = `${SELENE_APP_ID}:${normalizedMethod}:${pathname}:${timestamp}:${hwid}`;
 
@@ -75,7 +100,7 @@ async function computeSignature(
     const enc = new TextEncoder();
     const key = await window.crypto.subtle.importKey(
       "raw",
-      enc.encode(secret),
+      enc.encode(effectiveSecret),
       { name: "HMAC", hash: "SHA-256" },
       false,
       ["sign"]
@@ -88,7 +113,7 @@ async function computeSignature(
 
   // Fallback for SSR or non-browser environments
   const nodeCrypto = await import("crypto");
-  return nodeCrypto.createHmac("sha256", secret).update(raw).digest("hex");
+  return nodeCrypto.createHmac("sha256", effectiveSecret).update(raw).digest("hex");
 }
 
 export const CLOUD_RUN_BACKEND_URL = "https://selene-h5zdysrkqa-uc.a.run.app";

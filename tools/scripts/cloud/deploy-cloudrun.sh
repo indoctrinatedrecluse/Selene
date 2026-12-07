@@ -123,7 +123,7 @@ GRAY='\033[0;90m'
 NC='\033[0m'
 
 # Read App Version
-APP_VERSION="0.6.6"
+APP_VERSION="0.6.7"
 if [ -f "${PROJECT_ROOT}/package.json" ]; then
     APP_VERSION=$(node -e "console.log(require('./package.json').version || '0.5.0')" 2>/dev/null || echo "0.5.0")
 fi
@@ -210,12 +210,25 @@ ENV_LIST=(
     "LICENSOR_SERVER_URL=https://licensor-h5zdysrkqa-uc.a.run.app"
 )
 
-if [ -n "${BACKEND_SECRET}" ]; then
-    echo -e "${GRAY}  ℹ Injecting Custom Backend Secret [MASKED]${NC}"
-    ENV_LIST+=("SELENE_BACKEND_SECRET=${BACKEND_SECRET}")
-else
-    echo -e "${GRAY}  ℹ Using built-in Cryptographic Attestation Secret${NC}"
+if [ -z "${BACKEND_SECRET}" ]; then
+    BACKEND_SECRET="${SELENE_BACKEND_SECRET:-}"
 fi
+if [ -z "${BACKEND_SECRET}" ]; then
+    BACKEND_SECRET="$(openssl rand -hex 32)"
+    echo -e "${YELLOW}  ⚠️  [WARN] No --secret / SELENE_BACKEND_SECRET supplied — generated a fresh 256-bit attestation secret.${NC}"
+else
+    echo -e "${GRAY}  ℹ Injecting Backend Attestation Secret [MASKED]${NC}"
+fi
+ENV_LIST+=("SELENE_BACKEND_SECRET=${BACKEND_SECRET}")
+
+LICENSE_SECRET="${SELENE_LICENSE_SECRET:-}"
+if [ -z "${LICENSE_SECRET}" ]; then
+    LICENSE_SECRET="$(openssl rand -hex 32)"
+    echo -e "${YELLOW}  ⚠️  [WARN] No SELENE_LICENSE_SECRET supplied — generated a fresh 256-bit license signing secret.${NC}"
+else
+    echo -e "${GRAY}  ℹ Injecting Dedicated Server License Secret [MASKED]${NC}"
+fi
+ENV_LIST+=("SELENE_LICENSE_SECRET=${LICENSE_SECRET}")
 
 if [ -n "${DATABASE_URL}" ]; then
     echo -e "${GRAY}  ℹ Configuring Remote LibSQL Database: ${DATABASE_URL}${NC}"

@@ -1,12 +1,27 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { checkAiRateLimit } from "@/lib/security/rate-limit";
 
 export const SELENE_APP_ID = "selene-titan-app-v1";
 const ATTESTATION_WINDOW_SECONDS = 300; // 5-minute replay window
-const DEFAULT_SECRET = "selene_titan_celestial_secret_auth_key_2026_abmitra";
 
-function getSecret(): string {
-  return process.env.SELENE_BACKEND_SECRET || DEFAULT_SECRET;
+function getBackendSecret(): string | null {
+  const secret = process.env.SELENE_BACKEND_SECRET?.trim();
+  return secret || null;
+}
+
+function getLicenseSecret(): string | null {
+  const secret = process.env.SELENE_LICENSE_SECRET?.trim();
+  return secret || null;
+}
+
+function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let mismatch = 0;
+  for (let i = 0; i < a.length; i++) {
+    mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return mismatch === 0;
 }
 
 /**
@@ -51,15 +66,21 @@ async function computeHmacSha256Base64Url(message: string, secret: string): Prom
 /**
  * Validates a signed license attestation token.
  */
-async function verifyToken(token: string): Promise<{ valid: boolean; tier?: string; reason?: string }> {
+async function verifyToken(
+  token: string,
+  licenseSecret: string
+): Promise<{ valid: boolean; tier?: string; reason?: string }> {
   if (!token || !token.includes(".")) {
     return { valid: false, reason: "Malformed license token format." };
   }
 
   const [payloadB64, sig] = token.split(".");
-  const expectedSig = await computeHmacSha256Base64Url(`${SELENE_APP_ID}:${payloadB64}`, getSecret());
+  if (!payloadB64 || !sig) {
+    return { valid: false, reason: "Malformed license token format." };
+  }
+  const expectedSig = await computeHmacSha256Base64Url(`${SELENE_APP_ID}:${payloadB64}`, licenseSecret);
 
-  if (sig !== expectedSig) {
+  if (!constantTimeEqual(sig, expectedSig)) {
     return { valid: false, reason: "Cryptographic license token signature mismatch. Tampering detected." };
   }
 
@@ -112,7 +133,20 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // 5. For all protected data and computation endpoints:
+  // 5. Fail closed if server secrets are not configured
+  const backendSecret = getBackendSecret();
+  const licenseSecret = getLicenseSecret();
+  if (!backendSecret || !licenseSecret) {
+    return NextResponse.json(
+      {
+        error: "Server misconfiguration: SELENE_BACKEND_SECRET and SELENE_LICENSE_SECRET must be set.",
+        code: "SERVER_MISCONFIGURED",
+      },
+      { status: 503 }
+    );
+  }
+
+  // 6. For all protected data and computation endpoints:
   // (/api/documents, /api/vault, /api/project, /api/ai/*)
 
   // A. App Attestation Verification
@@ -165,10 +199,10 @@ export async function proxy(request: NextRequest) {
   const method = request.method.toUpperCase();
   const expectedSig = await computeHmacSha256(
     `${SELENE_APP_ID}:${method}:${pathname}:${timestamp}:${hwid}`,
-    getSecret()
+    backendSecret
   );
 
-  if (signature.toLowerCase() !== expectedSig.toLowerCase()) {
+  if (!constantTimeEqual(signature.toLowerCase(), expectedSig.toLowerCase())) {
     return NextResponse.json(
       {
         error: "Access Denied: Application attestation signature mismatch. Unrecognized client.",
@@ -190,7 +224,7 @@ export async function proxy(request: NextRequest) {
     );
   }
 
-  const tokenResult = await verifyToken(licenseToken);
+  const tokenResult = await verifyToken(licenseToken, licenseSecret);
   if (!tokenResult.valid) {
     return NextResponse.json(
       {
@@ -201,11 +235,48 @@ export async function proxy(request: NextRequest) {
     );
   }
 
-  // Passed all security checks
   const response = NextResponse.next();
   if (tokenResult.tier) {
     response.headers.set("x-selene-tier", tokenResult.tier);
   }
+
+  // C. Rate Limiting for AI endpoints (per verified license + per client IP)
+  if (pathname.startsWith("/api/ai/")) {
+    const forwardedFor = request.headers.get("x-forwarded-for");
+    const ip =
+      (forwardedFor ? forwardedFor.split(",")[0]?.trim() : "") ||
+      request.headers.get("x-real-ip") ||
+      "unknown-ip";
+
+    const decision = checkAiRateLimit({
+      ip,
+      hwid,
+      tier: tokenResult.tier,
+    });
+
+    if (!decision.allowed) {
+      return NextResponse.json(
+        {
+          error: `Rate limit exceeded (${decision.scope}). Please retry in ${decision.retryAfterSeconds}s.`,
+          code: "RATE_LIMIT_EXCEEDED",
+        },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(decision.retryAfterSeconds),
+            "X-RateLimit-Limit": String(decision.limit),
+            "X-RateLimit-Remaining": "0",
+            "X-RateLimit-Reset": String(decision.resetAtSeconds),
+          },
+        }
+      );
+    }
+
+    response.headers.set("X-RateLimit-Limit", String(decision.limit));
+    response.headers.set("X-RateLimit-Remaining", String(decision.remaining));
+    response.headers.set("X-RateLimit-Reset", String(decision.resetAtSeconds));
+  }
+
   return response;
 }
 

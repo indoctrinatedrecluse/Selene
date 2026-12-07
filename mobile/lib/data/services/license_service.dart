@@ -59,7 +59,7 @@ class LicenseService extends ChangeNotifier {
   static const String productId = 'selene';
   static const int trialDurationDays = 60;
   static const String hmacSecret = 'selene_titan_moon_cryptographic_anchor_2026_salt_99';
-  static const String attestationSecret = 'selene_titan_celestial_secret_auth_key_2026_abmitra';
+  static const String attestationSecret = String.fromEnvironment('SELENE_CLIENT_SECRET');
   static const String appId = 'selene-titan-app-v1';
 
   // SharedPreferences & Anchor File Keys

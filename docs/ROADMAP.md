@@ -118,6 +118,7 @@ by `current_dir()` in `spawn_engine` (`src-tauri/src/lib.rs`) and again by Next'
       dir is created on first open, a 0.6.x database + WAL in `<install>\engine\data` is moved and the
       original removed, the database survives wiping the install tree, and `src/db/index.ts` no longer
       mentions `process.cwd()`. Wired into `npm test`
+- [x] **v0.6.7**: Set `images: { unoptimized: true }` in `next.config.ts` and routed `TMP`/`TEMP`/`TMPDIR` to `SELENE_DATA_DIR/cache` in `src-tauri/src/lib.rs` so the engine never writes to `$INSTDIR\engine` on read-only installs.
 - [ ] Reproduce the read-only failure (per-machine NSIS into `C:\Program Files`) before closing this item
       — now expected to pass rather than fail, but it needs a real per-machine install
       (`docs/RELEASE-CHECKLIST.md` §1 covers the per-user path)
@@ -320,10 +321,9 @@ Exercised with real keys from the operator's machine (keys never written to the 
 
 ## Backlog (unscheduled)
 
-- Antigravity quota resets 2026-12-08 — re-check the quota chip and the "quota banner → error card" interception after reset
+- [x] **v0.6.7**: Fixed multi-chunk early quota-banner interception in `src/app/api/antigravity/chat/route.ts` (inspects the first 400 chars even across split chunks); re-check live once quota resets 2026-12-08
 - Consider surfacing BYOK credit balance in the chat meta strip (currently shown in the vault card after Test)
-- Android in-app APK install (FileProvider + `REQUEST_INSTALL_PACKAGES`) so updates do not bounce through the browser
+- [x] **v0.6.7**: Android in-app APK install (`FileProvider` + `REQUEST_INSTALL_PACKAGES` + `MainActivity` `MethodChannel` + streaming progress bar in `HermesUpdateSheet`)
 - `softprops/action-gh-release` returned `Resource not accessible by integration` when attaching the APK for v0.6.4 (the release was created by tauri-action in the same run). The APK was attached manually with `gh release upload`, and the workflow now has a `gh release upload --clobber` fallback with `continue-on-error`, but the root permission quirk deserves a proper look
-- Linux AppImage bundling fails with `failed to run linuxdeploy` once the 63 MB engine + 89 MB Node runtime are inside the bundle (deb/rpm both succeed). v0.6.4 therefore ships `.deb` only for Linux; next cycle should either debug linuxdeploy with `--verbose`, run it with more disk headroom, or fetch the runtime at first launch instead of embedding it
+- Linux AppImage bundling fails with `failed to run linuxdeploy` once the 63 MB engine + 89 MB Node runtime are inside the bundle (deb/rpm both succeed). Linux releases therefore ship `.deb` only until `linuxdeploy` or bundle trimming is addressed
 - Unify the licence modal's vault tab onto the shared `VaultPanel` so there is exactly one key-management implementation
-- Desktop: consider caching the engine in `%APPDATA%` on first run so `Program Files` stays read-only even if Next starts writing its image cache

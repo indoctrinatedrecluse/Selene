@@ -19,12 +19,50 @@ class HermesUpdateSheet extends StatefulWidget {
 
 class _HermesUpdateSheetState extends State<HermesUpdateSheet> {
   bool _isLoading = true;
+  bool _isDownloading = false;
+  double _downloadProgress = 0.0;
+  String? _installStatusMessage;
   UpdateInfo? _updateInfo;
 
   @override
   void initState() {
     super.initState();
     _checkForUpdates();
+  }
+
+  Future<void> _startInAppUpdate(UpdateInfo info) async {
+    if (_isDownloading) return;
+    setState(() {
+      _isDownloading = true;
+      _downloadProgress = 0.0;
+      _installStatusMessage = 'Downloading Selene v${info.latestVersion}…';
+    });
+
+    final result = await UpdateService.downloadAndInstallApk(
+      info,
+      onProgress: (progress) {
+        if (mounted) {
+          setState(() {
+            _downloadProgress = progress;
+          });
+        }
+      },
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _isDownloading = false;
+      if (result == 'permission_required') {
+        _installStatusMessage =
+            'Enable "Install unknown apps" for Selene in Android Settings, then tap Download & Install again.';
+      } else if (result == 'launched') {
+        _installStatusMessage = 'Installer opened. Follow the Android prompt to complete the update.';
+      } else if (result == 'error') {
+        _installStatusMessage = 'Update download failed. Please retry or use GitHub Releases.';
+      } else {
+        _installStatusMessage = null;
+      }
+    });
   }
 
   Future<void> _checkForUpdates() async {
@@ -381,12 +419,23 @@ class _HermesUpdateSheetState extends State<HermesUpdateSheet> {
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
-              onPressed: () => UpdateService.launchUpdate(info),
-              icon: const Icon(Icons.download_rounded, size: 18),
+              onPressed: _isDownloading ? null : () => _startInAppUpdate(info),
+              icon: _isDownloading
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.download_rounded, size: 18),
               label: Text(
-                apkSizeStr.isNotEmpty
-                    ? 'Download & Install APK ($apkSizeStr)'
-                    : 'Download Release APK',
+                _isDownloading
+                    ? 'Downloading ${(100 * _downloadProgress).round()}%…'
+                    : (apkSizeStr.isNotEmpty
+                        ? 'Download & Install APK ($apkSizeStr)'
+                        : 'Download Release APK'),
                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
               ),
               style: ElevatedButton.styleFrom(
@@ -400,6 +449,26 @@ class _HermesUpdateSheetState extends State<HermesUpdateSheet> {
               ),
             ),
           ),
+
+          if (_isDownloading) ...[
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: _downloadProgress > 0 ? _downloadProgress : null,
+                backgroundColor: const Color(0xFF1E293B),
+                valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF38BDF8)),
+              ),
+            ),
+          ],
+
+          if (_installStatusMessage != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _installStatusMessage!,
+              style: const TextStyle(color: Color(0xFF7DD3FC), fontSize: 11),
+            ),
+          ],
 
           const SizedBox(height: 8),
 

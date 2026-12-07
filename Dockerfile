@@ -16,6 +16,8 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
 # Set production environment for Next.js standalone build
+ARG NEXT_PUBLIC_SELENE_CLIENT_SECRET=""
+ENV NEXT_PUBLIC_SELENE_CLIENT_SECRET=${NEXT_PUBLIC_SELENE_CLIENT_SECRET}
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_ENV=production
 

@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
+use std::collections::hash_map::RandomState;
 use std::fs;
+use std::hash::{BuildHasher, Hasher};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -11,6 +13,19 @@ use tauri_plugin_updater::UpdaterExt;
 
 /// Loopback port the bundled Next.js engine is served on.
 const ENGINE_PORT: u16 = 4820;
+
+/// Generates a 256-bit ephemeral secret using OS-seeded RandomState hashers so
+/// the local desktop engine never relies on a hardcoded repository secret.
+fn generate_ephemeral_secret() -> String {
+    let mut out = String::with_capacity(64);
+    for _ in 0..4 {
+        let state = RandomState::new();
+        let mut hasher = state.build_hasher();
+        hasher.write_u64(std::process::id() as u64);
+        out.push_str(&format!("{:016x}", hasher.finish()));
+    }
+    out
+}
 
 /// Converts a resolved path into the plain DOS form the Node engine can parse.
 ///
@@ -35,6 +50,10 @@ fn engine_path(path: &Path) -> String {
 /// Keeps the spawned engine child process alive for the app lifetime so it can
 /// be terminated deterministically when the window closes.
 struct EngineHandle(Mutex<Option<CommandChild>>);
+
+/// Per-launch attestation secret shared only between the Tauri WebView and the
+/// local loopback engine.
+struct EngineAttestationSecret(String);
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct DesktopInfo {
@@ -80,6 +99,12 @@ fn get_engine_url() -> String {
     format!("http://127.0.0.1:{}", ENGINE_PORT)
 }
 
+/// Returns the per-launch request attestation secret for the local loopback engine.
+#[tauri::command]
+fn get_engine_secret(state: tauri::State<'_, EngineAttestationSecret>) -> String {
+    state.0.clone()
+}
+
 /// Asks the signed release manifest (`latest.json`) whether a newer build exists.
 #[tauri::command]
 async fn check_for_update(app: tauri::AppHandle) -> Result<Option<UpdateInfo>, String> {
@@ -115,7 +140,11 @@ async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
 /// Starts the bundled Node engine that serves the full Selene application from
 /// this machine, so licensing, the encrypted key vault, git and AI diagnostics
 /// all read and write local state instead of an ephemeral cloud container.
-fn spawn_engine(app: &tauri::AppHandle) -> Result<CommandChild, String> {
+fn spawn_engine(
+    app: &tauri::AppHandle,
+    backend_secret: &str,
+    license_secret: &str,
+) -> Result<CommandChild, String> {
     let resource_dir = app.path().resource_dir().map_err(|e| e.to_string())?;
     let engine_dir = resource_dir.join("engine");
     let server_js = engine_dir.join("server.js");
@@ -132,6 +161,8 @@ fn spawn_engine(app: &tauri::AppHandle) -> Result<CommandChild, String> {
         .map_err(|e| e.to_string())?
         .join("data");
     fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
+    let cache_dir = data_dir.join("cache");
+    fs::create_dir_all(&cache_dir).map_err(|e| e.to_string())?;
 
     let (mut events, child) = app
         .shell()
@@ -144,6 +175,11 @@ fn spawn_engine(app: &tauri::AppHandle) -> Result<CommandChild, String> {
         .env("NODE_ENV", "production")
         .env("NEXT_TELEMETRY_DISABLED", "1")
         .env("SELENE_DATA_DIR", engine_path(&data_dir))
+        .env("TMP", engine_path(&cache_dir))
+        .env("TEMP", engine_path(&cache_dir))
+        .env("TMPDIR", engine_path(&cache_dir))
+        .env("SELENE_BACKEND_SECRET", backend_secret)
+        .env("SELENE_LICENSE_SECRET", license_secret)
         .spawn()
         .map_err(|e| e.to_string())?;
 
@@ -221,13 +257,20 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_desktop_info,
             get_engine_url,
+            get_engine_secret,
             read_document_file,
             write_document_file,
             check_for_update,
             install_update
         ])
         .setup(|app| {
-            match spawn_engine(app.handle()) {
+            let backend_secret = option_env!("SELENE_BACKEND_SECRET")
+                .map(str::to_string)
+                .unwrap_or_else(generate_ephemeral_secret);
+            let license_secret = generate_ephemeral_secret();
+            app.manage(EngineAttestationSecret(backend_secret.clone()));
+
+            match spawn_engine(app.handle(), &backend_secret, &license_secret) {
                 Ok(child) => {
                     app.manage(EngineHandle(Mutex::new(Some(child))));
                     println!("[selene-engine] started on port {}", ENGINE_PORT);

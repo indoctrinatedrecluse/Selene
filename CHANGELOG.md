@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.6.7] - 2026-12-07
+
+### 🛡️ The Cryptographic Sentinel Edition: Fail-Closed Attestation, Isolated License Signing, AI Rate Limiting, Read-Only Install Safety & In-App Android Updates
+
+#### 🔒 Security Hardening
+- **Fail-closed backend secrets (`src/proxy.ts`, `src/lib/security/attestation.ts`)**: Removed the hardcoded `DEFAULT_SECRET` fallback. Protected `/api/*` routes now fail closed with `503 SERVER_MISCONFIGURED` whenever `SELENE_BACKEND_SECRET` or `SELENE_LICENSE_SECRET` is absent.
+- **Separated license token signing from request attestation**: Introduced a dedicated server-only `SELENE_LICENSE_SECRET` for signing and verifying license tokens (`issueLicenseToken`, `verifyLicenseToken`, `verifyToken`) with constant-time comparison, completely isolated from `SELENE_BACKEND_SECRET` (request attestation).
+- **Removed hardcoded client secrets & added per-launch desktop IPC**: Removed the committed attestation secret from `src/lib/api-client.ts`, `mobile/lib/data/services/selene_api_client.dart`, and `mobile/lib/data/services/license_service.dart`. On Tauri desktop, `src-tauri/src/lib.rs` generates ephemeral 256-bit secrets per launch (`SELENE_LICENSE_SECRET` stays server-only in `selene-engine`; `SELENE_BACKEND_SECRET` is passed to the local WebView via the `get_engine_secret` Tauri command).
+- **Per-license and per-IP rate limiting on `/api/ai/*` (`src/lib/security/rate-limit.ts`, `src/proxy.ts`)**: Added a bounded sliding-window rate limiter enforced on all `/api/ai/*` endpoints after attestation and license verification (12 req/min for `TRIAL`, 30 req/min for licensed tiers, 40 req/min per IP, returning `429 RATE_LIMIT_EXCEEDED` with `Retry-After` and `X-RateLimit-*` headers).
+- **Cloud Run deployment secret rotation (`tools/scripts/cloud/deploy-cloudrun.ps1`, `deploy-cloudrun.sh`)**: Updated deployment scripts to require or auto-generate fresh 256-bit `SELENE_BACKEND_SECRET` and `SELENE_LICENSE_SECRET` values instead of using a built-in default.
+
+#### 🛠️ Fixed & Improved
+- **Read-only `Program Files` engine compatibility**: Configured `images: { unoptimized: true }` in `next.config.ts` and routed `TMP`/`TEMP`/`TMPDIR` to `%APPDATA%\app.selene.desktop\data\cache` in `src-tauri/src/lib.rs` so the bundled engine never writes to `$INSTDIR\engine`.
+- **Android in-app APK installer**: Added `REQUEST_INSTALL_PACKAGES` and `FileProvider` configuration (`AndroidManifest.xml`, `res/xml/file_paths.xml`), native `MainActivity.kt` package-installer bridge (`app.selene.mobile/updater`), and streaming APK download with a live progress bar in `UpdateService` and `HermesUpdateSheet`.
+- **Antigravity quota-banner interception (`src/app/api/antigravity/chat/route.ts`)**: Fixed early text inspection so quota notices split across multiple chunks within the first 400 characters are still intercepted and converted into structured error cards.
+
+---
+
 ## [0.6.6] - 2026-12-04
 
 ### 🌙 The Lantern Relit Edition: A Local Engine That Actually Starts, Verbatim Paths Stripped, and a Proven 0.6.4 → 0.6.6 In-Place Upgrade

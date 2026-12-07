@@ -13,14 +13,24 @@ import crypto from "crypto";
 export const SELENE_APP_ID = "selene-titan-app-v1";
 export const ATTESTATION_WINDOW_SECONDS = 300; // 5-minute replay-prevention window
 
-const DEFAULT_SECRET = "selene_titan_celestial_secret_auth_key_2026_abmitra";
-
 export function getBackendSecret(): string {
-  return process.env.SELENE_BACKEND_SECRET || DEFAULT_SECRET;
+  const secret = process.env.SELENE_BACKEND_SECRET?.trim();
+  if (!secret) {
+    throw new Error("SELENE_BACKEND_SECRET is not configured on this server.");
+  }
+  return secret;
+}
+
+export function getLicenseSecret(): string {
+  const secret = process.env.SELENE_LICENSE_SECRET?.trim();
+  if (!secret) {
+    throw new Error("SELENE_LICENSE_SECRET is not configured on this server.");
+  }
+  return secret;
 }
 
 export function getClientSecret(): string {
-  return process.env.NEXT_PUBLIC_SELENE_CLIENT_SECRET || DEFAULT_SECRET;
+  return process.env.NEXT_PUBLIC_SELENE_CLIENT_SECRET?.trim() || "";
 }
 
 export interface LicenseTokenPayload {
@@ -61,7 +71,7 @@ export function issueLicenseToken(payload: Omit<LicenseTokenPayload, "iat" | "ex
 
   const payloadB64 = Buffer.from(JSON.stringify(fullPayload)).toString("base64url");
   const signature = crypto
-    .createHmac("sha256", getBackendSecret())
+    .createHmac("sha256", getLicenseSecret())
     .update(`${SELENE_APP_ID}:${payloadB64}`)
     .digest("base64url");
 
@@ -76,13 +86,26 @@ export function verifyLicenseToken(token: string): { valid: boolean; payload?: L
     return { valid: false, reason: "Malformed license token format." };
   }
 
+  let licenseSecret: string;
+  try {
+    licenseSecret = getLicenseSecret();
+  } catch {
+    return { valid: false, reason: "License verification secret is not configured on this server." };
+  }
+
   const [payloadB64, signature] = token.split(".");
+  if (!payloadB64 || !signature) {
+    return { valid: false, reason: "Malformed license token format." };
+  }
+
   const expectedSignature = crypto
-    .createHmac("sha256", getBackendSecret())
+    .createHmac("sha256", licenseSecret)
     .update(`${SELENE_APP_ID}:${payloadB64}`)
     .digest("base64url");
 
-  if (!crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expectedSignature))) {
+  const sigBuf = Buffer.from(signature);
+  const expBuf = Buffer.from(expectedSignature);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
     return { valid: false, reason: "Cryptographic license token signature mismatch. Tampering detected." };
   }
 
@@ -142,7 +165,13 @@ export function verifyRequestAttestation(
   }
 
   // Verify HMAC signature
-  const expectedSignature = signRequest(method, pathname, timestamp, hwid, getBackendSecret());
+  let backendSecret: string;
+  try {
+    backendSecret = getBackendSecret();
+  } catch {
+    return { valid: false, reason: "Backend attestation secret is not configured on this server." };
+  }
+  const expectedSignature = signRequest(method, pathname, timestamp, hwid, backendSecret);
 
   try {
     const sigBuf = Buffer.from(signature);

@@ -1,6 +1,9 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../selene_version.dart';
 
@@ -68,6 +71,8 @@ class UpdateService {
   // Toggle this flag when deploying to Google Play Store in the future
   static const bool usePlayStore = false;
   static const String playStorePackage = 'com.selene.selene_mobile';
+  static const MethodChannel _updaterChannel =
+      MethodChannel('app.selene.mobile/updater');
 
   /// Compare two semantic version strings (e.g., '0.6.3' vs '0.6.2')
   static int compareSemver(String remote, String current) {
@@ -184,6 +189,75 @@ class UpdateService {
     // Fallback to release web page
     final webUri = Uri.parse(info.releaseUrl);
     return await launchUrl(webUri, mode: LaunchMode.externalApplication);
+  }
+
+  /// Downloads the release APK into app cache and launches Android's in-app
+  /// package installer via FileProvider. Returns `'launched'`,
+  /// `'permission_required'`, `'browser'`, or `'error'`.
+  static Future<String> downloadAndInstallApk(
+    UpdateInfo info, {
+    void Function(double progress)? onProgress,
+  }) async {
+    if (usePlayStore || kIsWeb || !Platform.isAndroid) {
+      final opened = await launchUpdate(info);
+      return opened ? 'browser' : 'error';
+    }
+
+    final url = info.apkDownloadUrl;
+    if (url == null || url.isEmpty) {
+      final opened = await launchUpdate(info);
+      return opened ? 'browser' : 'error';
+    }
+
+    final client = http.Client();
+    IOSink? sink;
+    try {
+      final cacheDir = await getTemporaryDirectory();
+      final updatesDir = Directory('${cacheDir.path}/updates');
+      if (!await updatesDir.exists()) {
+        await updatesDir.create(recursive: true);
+      }
+
+      final safeVersion = info.latestVersion.replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
+      final apkFile = File('${updatesDir.path}/selene-$safeVersion.apk');
+
+      final request = http.Request('GET', Uri.parse(url));
+      request.headers['User-Agent'] = 'SeleneMobile-Updater-$currentAppVersion';
+      final response = await client.send(request);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw HttpException('Download returned HTTP ${response.statusCode}');
+      }
+
+      final totalBytes = response.contentLength ?? info.apkSize ?? 0;
+      var receivedBytes = 0;
+
+      sink = apkFile.openWrite();
+      await for (final chunk in response.stream) {
+        sink.add(chunk);
+        receivedBytes += chunk.length;
+        if (totalBytes > 0 && onProgress != null) {
+          onProgress((receivedBytes / totalBytes).clamp(0.0, 1.0));
+        }
+      }
+      await sink.flush();
+      await sink.close();
+      sink = null;
+
+      final result = await _updaterChannel.invokeMethod<String>(
+        'installApk',
+        {'path': apkFile.path},
+      );
+      return result ?? 'launched';
+    } catch (e) {
+      if (kDebugMode) {
+        print('In-app APK install failed, falling back to browser: $e');
+      }
+      final opened = await launchUpdate(info);
+      return opened ? 'browser' : 'error';
+    } finally {
+      await sink?.close();
+      client.close();
+    }
   }
 
   /// Launches GitHub Releases in the external browser
