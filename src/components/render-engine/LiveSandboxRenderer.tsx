@@ -300,7 +300,6 @@ export function LiveSandboxRenderer({
           {viewMode !== "preview" && (
             <SandpackCodeEditor
               showLineNumbers
-              showInlineErrors
               wrapContent
               style={{ height: 380 }}
             />

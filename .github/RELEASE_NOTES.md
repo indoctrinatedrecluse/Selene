@@ -9,6 +9,7 @@ Welcome to the official native release of **Selene — The Hypermodern Technical
 - **Android in-app APK installer** — `HermesUpdateSheet` now downloads release APKs in-app with a progress bar and launches Android's package installer via `FileProvider` + `REQUEST_INSTALL_PACKAGES`.
 - **Antigravity quota interception fix** — multi-chunk quota notices within the first 400 characters are now reliably converted into structured error cards.
 - **Installer process cleanup & local engine upgrade parity** — the Windows NSIS installer now terminates all running Selene processes (`selene-engine.exe`, `selene-desktop.exe`), purges stale `engine/.next/server/route-cache` files from prior builds, and busts WebView2's root HTML cache so Scriptorium, About, Updates, and the local engine all cleanly show `v0.6.7`.
+- **First-open editor & license badge stability** — fixed transient false error highlights on initial document open (`spellcheck="false"` on TipTap + removed Sandpack bundler startup `showInlineErrors` noise), memoized HWID with `reg.exe` timeouts, and added retry/offline fallback so the license badge never stalls on `Verifying...`.
 
 ### 📦 Included Distributions
 - **Windows**: NSIS `.exe` setup (the MSI installer was retired in v0.7.0 — installing the setup over an old MSI install now removes the stale product, so *Apps & features* keeps a single row)

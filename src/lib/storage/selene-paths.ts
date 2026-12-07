@@ -50,10 +50,15 @@ function migrateLegacyState(target: string): void {
   for (const candidate of candidateDataDirs()) {
     if (candidate === target) continue;
     for (const file of MIGRATED_FILES) {
-      const destination = path.join(target, file);
-      const source = path.join(candidate, file);
+      const destination = path.join(/*turbopackIgnore: true*/ target, file);
+      const source = path.join(/*turbopackIgnore: true*/ candidate, file);
       try {
-        if (fs.existsSync(destination) || !fs.existsSync(source)) continue;
+        if (
+          fs.existsSync(/*turbopackIgnore: true*/ destination) ||
+          !fs.existsSync(/*turbopackIgnore: true*/ source)
+        ) {
+          continue;
+        }
         fs.copyFileSync(source, destination);
       } catch {
         // A failed migration is non-fatal: the caller re-creates state.

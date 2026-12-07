@@ -6,6 +6,7 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 
 const execFileAsync = promisify(execFile);
+const REG_TIMEOUT_MS = 2500;
 
 const LICENSOR_SERVER_URL = process.env.LICENSOR_SERVER_URL || "https://licensor-h5zdysrkqa-uc.a.run.app";
 const PRODUCT_ID = "selene";
@@ -100,7 +101,10 @@ export async function readRegistry(): Promise<Record<string, string>> {
 
   if (isWindows) {
     try {
-      const { stdout } = await execFileAsync("reg.exe", ["query", REGISTRY_PATH]);
+      const { stdout } = await execFileAsync("reg.exe", ["query", REGISTRY_PATH], {
+        timeout: REG_TIMEOUT_MS,
+        windowsHide: true,
+      });
       const lines = stdout.split(/\r?\n/);
       for (const line of lines) {
         const match = line.match(/^\s*([A-Za-z0-9_]+)\s+REG_\w+\s+(.*)$/);
@@ -137,7 +141,11 @@ export async function writeRegistry(key: string, value: string): Promise<void> {
 
   if (isWindows) {
     try {
-      await execFileAsync("reg.exe", ["add", REGISTRY_PATH, "/v", key, "/t", "REG_SZ", "/d", value, "/f"]);
+      await execFileAsync(
+        "reg.exe",
+        ["add", REGISTRY_PATH, "/v", key, "/t", "REG_SZ", "/d", value, "/f"],
+        { timeout: REG_TIMEOUT_MS, windowsHide: true }
+      );
     } catch (err) {
       console.error(`Failed to write registry key ${key}:`, err);
     }
@@ -173,7 +181,10 @@ export async function deleteRegistryKey(key: string): Promise<void> {
 
   if (isWindows) {
     try {
-      await execFileAsync("reg.exe", ["delete", REGISTRY_PATH, "/v", key, "/f"]);
+      await execFileAsync("reg.exe", ["delete", REGISTRY_PATH, "/v", key, "/f"], {
+        timeout: REG_TIMEOUT_MS,
+        windowsHide: true,
+      });
     } catch {
       // Key might not exist
     }

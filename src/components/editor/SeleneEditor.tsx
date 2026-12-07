@@ -260,26 +260,62 @@ export function SeleneEditor() {
   const [isMeshModalOpen, setIsMeshModalOpen] = useState(false);
   const [isLyreModalOpen, setIsLyreModalOpen] = useState(false);
 
-  // Fetch License Status from Registry Authority on mount
+  // Fetch License Status from Registry Authority on mount (with retry + offline fallback)
   useEffect(() => {
+    let cancelled = false;
+
     async function fetchLicense() {
-      try {
-        const res = await apiFetch("/api/license/status");
-        if (res.ok) {
-          const data = await res.json();
-          setLicenseStatus(data);
-          if (data.licenseToken) {
-            setCachedLicenseToken(data.licenseToken);
-          }
-          if (data.hwid) {
-            setCachedHwid(data.hwid);
-          }
+      const delays = [0, 800, 1800, 3000];
+      for (const delay of delays) {
+        if (cancelled) return;
+        if (delay > 0) {
+          await new Promise((resolve) => setTimeout(resolve, delay));
         }
-      } catch (err) {
-        console.warn("Using offline trial mode (License status fetch failed)", err);
+        try {
+          const res = await apiFetch("/api/license/status", {
+            signal: AbortSignal.timeout(5000),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (!cancelled) {
+              setLicenseStatus(data);
+              if (data.licenseToken) {
+                setCachedLicenseToken(data.licenseToken);
+              }
+              if (data.hwid) {
+                setCachedHwid(data.hwid);
+              }
+            }
+            return;
+          }
+        } catch (err) {
+          console.warn("License status fetch attempt failed:", err);
+        }
+      }
+
+      if (!cancelled) {
+        setLicenseStatus((prev) =>
+          prev ?? {
+            type: "TRIAL",
+            key: "TRIAL-OFFLINE",
+            maskedKey: "TRIAL-••••-••••",
+            username: "Evaluation User",
+            status: "trial",
+            daysRemaining: 60,
+            expiresAt: null,
+            hwid: "HWID-LOCAL-OFFLINE",
+            machineName: "local",
+            isLocked: false,
+            message: "Offline evaluation mode active (license service unreachable).",
+          }
+        );
       }
     }
+
     fetchLicense();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Collaboration / Orbit Link State
@@ -457,6 +493,7 @@ export function SeleneEditor() {
     content: activeDoc.content,
     editorProps: {
       attributes: {
+        spellcheck: "false",
         class: "focus:outline-none min-h-[500px] px-8 py-6 prose prose-invert max-w-none text-slate-200",
       },
     },
