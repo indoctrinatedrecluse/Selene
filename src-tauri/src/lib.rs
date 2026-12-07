@@ -174,6 +174,10 @@ fn spawn_engine(
     let cache_dir = data_dir.join("cache");
     fs::create_dir_all(&cache_dir).map_err(|e| e.to_string())?;
 
+    // Clear any stale Next.js route-cache left behind inside engine/.next
+    // from an earlier build so upgrades never serve old HTML/version badges.
+    let _ = fs::remove_dir_all(engine_dir.join(".next").join("server").join("route-cache"));
+
     let (mut events, child) = app
         .shell()
         .sidecar("selene-engine")

@@ -46,8 +46,15 @@
   Sleep 500
 !macroend
 
+!macro SeleneCleanEngineRuntimeCache
+  DetailPrint "Selene: clearing stale engine runtime caches..."
+  RMDir /r "$INSTDIR\engine\.next\server\route-cache"
+  RMDir /r "$INSTDIR\engine\.next\cache"
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro SeleneStopRunningProcesses
+  !insertmacro SeleneCleanEngineRuntimeCache
   DetailPrint "Selene: checking for a legacy MSI installation..."
   !insertmacro SeleneRemoveStaleMsiRoot HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall" selene_msi_hklm64
   !insertmacro SeleneRemoveStaleMsiRoot HKLM "Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall" selene_msi_hklm32
@@ -118,6 +125,7 @@
 
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro SeleneStopRunningProcesses
+  !insertmacro SeleneCleanEngineRuntimeCache
   ClearErrors
   !insertmacro SeleneUnstageCrt "$INSTDIR\engine"
   !insertmacro SeleneUnstageCrt "$INSTDIR\engine\node_modules\@libsql\win32-x64-msvc"

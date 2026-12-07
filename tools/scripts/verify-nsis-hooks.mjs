@@ -93,6 +93,7 @@ check("hooks define process termination, pre-install MSI cleanup, and post-insta
   assert.match(hooks, /!macro NSIS_HOOK_POSTINSTALL/, "NSIS_HOOK_POSTINSTALL is missing");
   assert.match(hooks, /taskkill\.exe"?\s*\/F\s+\/T\s+\/IM\s+selene-engine\.exe/i, "pre-install must stop selene-engine.exe");
   assert.match(hooks, /taskkill\.exe"?\s*\/F\s+\/T\s+\/IM\s+selene-desktop\.exe/i, "pre-install must stop selene-desktop.exe");
+  assert.match(hooks, /RMDir\s+\/r\s+"\$INSTDIR\\engine\\\.next\\server\\route-cache"/i, "hooks must clear stale route-cache");
   assert.match(hooks, /msiexec\.exe"?\s*\/X\$R8/, "the MSI cleanup no longer uninstalls the stale product");
   return "process stop + both macros present";
 });
